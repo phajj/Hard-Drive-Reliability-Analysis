@@ -173,6 +173,12 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
 .dot.rpm-5900 { fill: var(--s-5900); }
 .dot.rpm-7200 { fill: var(--s-7200); }
 .hit { fill: transparent; stroke: none; }
+/* Zoom scroll bars. The transparent stroke widens the grab area past the thin bar. */
+#chart-svg { user-select: none; -webkit-user-select: none; }
+.scroll-track { fill: var(--grid); stroke: transparent; stroke-width: 8; cursor: pointer; }
+.scroll-thumb { fill: var(--muted); stroke: transparent; stroke-width: 8; cursor: grab; }
+.scroll-thumb:hover, .scroll-thumb.dragging { fill: var(--text-2); }
+.scroll-thumb.dragging { cursor: grabbing; }
 /* Model M1: same color as the class's dots (set from JS), drawn behind them */
 .model-band { fill-opacity: 0.14; stroke: none; }
 .model-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

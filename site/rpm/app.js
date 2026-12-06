@@ -141,15 +141,14 @@
     legend.appendChild(item);
   });
 
-  /* Chart geometry */
-  var W = 900, H = 380;
-  var M = { top: 16, right: 16, bottom: 44, left: 48 };
+  /* Chart geometry. The bottom margin leaves room for the x scroll bar between the year
+     labels and the axis title; the right margin holds the y scroll bar. */
+  var W = 900, H = 396;
+  var M = { top: 16, right: 16, bottom: 60, left: 48 };
   var plotL = M.left, plotR = W - M.right, plotT = M.top, plotB = H - M.bottom;
   var plotW = plotR - plotL, plotH = plotB - plotT;
-  var slotW = plotW / N;
   var OFFSETS = [-4, 0, 4];
-
-  function xCenter(i) { return plotL + (i + 0.5) * slotW; }
+  var DOT_R = 4, DOT_R_ACTIVE = 6;
 
   var maxVal = 0;
   CLASSES.forEach(function (rpm) {
@@ -174,25 +173,280 @@
     throw new Error("no axis scale fits");
   }
   var scale = niceScale(maxVal);
-  function yScale(v) { return plotB - (v / scale.top) * plotH; }
+
+  /**
+   * Pick a y tick step for a zoomed-in range: the smallest step giving at most 6 ticks.
+   *
+   * @param {number} span - Height of the visible y range, in failures.
+   * @returns {number} The gap between ticks, in failures.
+   */
+  function tickStep(span) {
+    for (var stepIndex = 0; stepIndex < STEPS.length; stepIndex++) {
+      var tickCount = Math.floor(span / STEPS[stepIndex]) + 1;
+      if (tickCount <= 6) return STEPS[stepIndex];
+    }
+    return STEPS[STEPS.length - 1];
+  }
+
+  /**
+   * Limit a number to a range.
+   *
+   * @param {number} value - The number to limit.
+   * @param {number} low - The smallest allowed value.
+   * @param {number} high - The largest allowed value.
+   * @returns {number} value, moved into [low, high].
+   */
+  function clamp(value, low, high) {
+    return Math.max(low, Math.min(value, high));
+  }
+
+  /**
+   * The part of the data on screen, in data units.
+   *
+   * @typedef {Object} View
+   * @property {number} x0 - First visible quarter slot (0 to N).
+   * @property {number} x1 - End of the last visible quarter slot.
+   * @property {number} y0 - Lowest visible failure count (0 to scale.top).
+   * @property {number} y1 - Highest visible failure count.
+   */
+
+  /* Zoom. Fully zoomed out the view covers everything. Zooming shrinks it, down to
+     1/MAX_ZOOM of each axis, but never below MIN_Y_SPAN failures so the y axis always
+     has a few whole-number gridlines. */
+  var MAX_ZOOM = 20;
+  var MIN_Y_SPAN = 4;
+  var KEY_ZOOM = 1.5;
+  var WHEEL_SPEED = 0.002;
+  var WHEEL_LINE_PX = 16;
+  var MIN_X_SPAN = N / MAX_ZOOM;
+  var MIN_Y_SPAN_ZOOMED = Math.min(scale.top, Math.max(scale.top / MAX_ZOOM, MIN_Y_SPAN));
+  /** @type {View} */
+  var view = { x0: 0, x1: N, y0: 0, y1: scale.top };
+
+  /**
+   * Number of quarter slots on screen.
+   *
+   * @returns {number} The width of the view, in quarters.
+   */
+  function xSpan() {
+    return view.x1 - view.x0;
+  }
+
+  /**
+   * Range of failure counts on screen.
+   *
+   * @returns {number} The height of the view, in failures.
+   */
+  function ySpan() {
+    return view.y1 - view.y0;
+  }
+
+  /**
+   * Check whether the chart shows all of the data, i.e. isn't zoomed in.
+   *
+   * @returns {boolean} True when both axes cover their full range.
+   */
+  function isFullView() {
+    return xSpan() >= N && ySpan() >= scale.top;
+  }
+
+  /**
+   * Check whether the chart can't zoom in any further.
+   *
+   * @returns {boolean} True when both axes are at their smallest span.
+   */
+  function isMaxZoom() {
+    // Spans are recomputed as end - start, which can land a hair above the minimum
+    var tolerance = 1 + 1e-9;
+    return xSpan() <= MIN_X_SPAN * tolerance && ySpan() <= MIN_Y_SPAN_ZOOMED * tolerance;
+  }
+
+  /**
+   * Slide a window so it stays inside [0, full].
+   *
+   * @param {number} start - The wanted start of the window.
+   * @param {number} span - The window's width, at most full.
+   * @param {number} full - The end of the whole axis.
+   * @returns {number} The start, moved as little as possible to fit.
+   */
+  function clampStart(start, span, full) {
+    return clamp(start, 0, full - span);
+  }
+
+  /**
+   * Move and resize the view, keeping it inside the data and the zoom limits, then redraw.
+   *
+   * @param {number} x0 - First visible quarter slot.
+   * @param {number} newXSpan - Number of quarter slots to show.
+   * @param {number} y0 - Lowest visible failure count.
+   * @param {number} newYSpan - Range of failure counts to show.
+   */
+  function setView(x0, newXSpan, y0, newYSpan) {
+    var clampedXSpan = clamp(newXSpan, MIN_X_SPAN, N);
+    var clampedYSpan = clamp(newYSpan, MIN_Y_SPAN_ZOOMED, scale.top);
+    var newX0 = clampStart(x0, clampedXSpan, N);
+    var newY0 = clampStart(y0, clampedYSpan, scale.top);
+    view = { x0: newX0, x1: newX0 + clampedXSpan, y0: newY0, y1: newY0 + clampedYSpan };
+    render();
+  }
+
+  /**
+   * Zoom both axes by a factor, keeping one data point fixed on screen.
+   *
+   * @param {number} anchorX - Quarter slot that stays put.
+   * @param {number} anchorY - Failure count that stays put.
+   * @param {number} factor - Below 1 zooms in, above 1 zooms out.
+   */
+  function zoomAround(anchorX, anchorY, factor) {
+    var oldXSpan = xSpan();
+    var oldYSpan = ySpan();
+    var newXSpan = clamp(oldXSpan * factor, MIN_X_SPAN, N);
+    var newYSpan = clamp(oldYSpan * factor, MIN_Y_SPAN_ZOOMED, scale.top);
+    var xFraction = (anchorX - view.x0) / oldXSpan;
+    var yFraction = (anchorY - view.y0) / oldYSpan;
+    setView(anchorX - xFraction * newXSpan, newXSpan, anchorY - yFraction * newYSpan, newYSpan);
+  }
+
+  /** Zoom all the way out. */
+  function resetView() {
+    setView(0, N, 0, scale.top);
+  }
+
+  /**
+   * Pan the view, if needed, so a quarter and its dots are on screen. If the dots span
+   * more than the view's height, the view centers on them.
+   *
+   * @param {number} i - Index of the quarter.
+   */
+  function keepQuarterInView(i) {
+    var newX0 = view.x0;
+    if (i < view.x0) newX0 = i;
+    else if (i + 1 > view.x1) newX0 = i + 1 - xSpan();
+
+    var lowestCount = Infinity, highestCount = -Infinity;
+    for (var classIndex = 0; classIndex < CLASSES.length; classIndex++) {
+      var failureCount = CUM[CLASSES[classIndex]][i];
+      lowestCount = Math.min(lowestCount, failureCount);
+      highestCount = Math.max(highestCount, failureCount);
+    }
+    var newY0 = view.y0;
+    var doDotsFit = highestCount - lowestCount <= ySpan();
+    if (!doDotsFit) newY0 = (lowestCount + highestCount) / 2 - ySpan() / 2;
+    else if (lowestCount < view.y0) newY0 = lowestCount;
+    else if (highestCount > view.y1) newY0 = highestCount - ySpan();
+
+    if (newX0 !== view.x0 || newY0 !== view.y0) setView(newX0, xSpan(), newY0, ySpan());
+  }
+
+  /**
+   * Convert a quarter slot to an x position for the current view.
+   *
+   * @param {number} slot - Position along the quarters (0 to N).
+   * @returns {number} The x position, in SVG units.
+   */
+  function xPos(slot) {
+    return plotL + (slot - view.x0) / xSpan() * plotW;
+  }
+
+  /**
+   * The x position of a quarter's center, for the current view.
+   *
+   * @param {number} i - Index of the quarter.
+   * @returns {number} The x position, in SVG units.
+   */
+  function xCenter(i) {
+    return xPos(i + 0.5);
+  }
+
+  /**
+   * Convert a failure count to a y position for the current view.
+   *
+   * @param {number} failureCount - The failure count.
+   * @returns {number} The y position, in SVG units.
+   */
+  function yScale(failureCount) {
+    return plotB - (failureCount - view.y0) / ySpan() * plotH;
+  }
+
+  /**
+   * Convert an x position to a quarter slot for the current view.
+   *
+   * @param {number} svgX - The x position, in SVG units.
+   * @returns {number} The quarter slot (fractional) at that position.
+   */
+  function slotAt(svgX) {
+    return view.x0 + (svgX - plotL) / plotW * xSpan();
+  }
+
+  /**
+   * Convert a y position to a failure count for the current view.
+   *
+   * @param {number} svgY - The y position, in SVG units.
+   * @returns {number} The failure count (fractional) at that position.
+   */
+  function valueAt(svgY) {
+    return view.y0 + (plotB - svgY) / plotH * ySpan();
+  }
+
+  /**
+   * Find the quarter under a horizontal position in the plot.
+   *
+   * @param {number} svgX - The x position, in SVG units.
+   * @returns {number} Index of the quarter, limited to the data.
+   */
+  function quarterAt(svgX) {
+    var index = Math.floor(slotAt(svgX));
+    return clamp(index, 0, N - 1);
+  }
 
   var svg = $("chart-svg");
   var wrap = $("chart-wrap");
   var tip = $("tip");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+
+  /**
+   * Convert a mouse or pointer event's position to SVG units.
+   *
+   * @param {MouseEvent} evt - The event.
+   * @returns {{x: number, y: number}} The position in the chart's viewBox.
+   */
+  function toSvgPoint(evt) {
+    var svgRect = svg.getBoundingClientRect();
+    var unitsPerPx = W / svgRect.width;
+    return { x: (evt.clientX - svgRect.left) * unitsPerPx, y: (evt.clientY - svgRect.top) * unitsPerPx };
+  }
+
+  /**
+   * Remove every child of an element.
+   *
+   * @param {Element} element - The element to empty.
+   */
+  function clearChildren(element) {
+    while (element.firstChild) element.removeChild(element.firstChild);
+  }
 
   var firstQ = QUARTERS[0], lastQ = QUARTERS[N - 1];
   svg.setAttribute("aria-label",
     "Dot chart of cumulative failures by quarter from " + firstQ + " to " + lastQ + ", one color per " + (LABELS ? NOUN : "RPM class") + " (" +
     CLASSES.map(label).join(", ") + "). Final totals " +
     SUMMARY.map(function (c) { return label(c.rpm) + " " + fmt(c.failures); }).join(", ") +
-    ". Use the Left and Right arrow keys to move between quarters and Escape to hide the tooltip.");
+    ". Use the Left and Right arrow keys to move between quarters and Escape to hide the tooltip. " +
+    "Plus and Minus zoom in and out, and 0 resets the zoom.");
 
-  /* Gridlines and y-axis labels */
-  for (var t = 0; t <= scale.top; t += scale.step) {
-    s("line", { class: "grid", x1: plotL, x2: plotR, y1: yScale(t), y2: yScale(t) }, svg);
-    s("text", { class: "tick", x: plotL - 8, y: yScale(t) + 4, "text-anchor": "end" }, svg)
-      .textContent = fmt(t);
-  }
+  /* Clip paths. Lines and bands stop at the plot's edges. Dots get room to spare, so a
+     highlighted dot on an edge isn't cut in half. */
+  var defs = s("defs", {}, svg);
+  var plotClip = s("clipPath", { id: "plot-clip" }, defs);
+  s("rect", { x: plotL, y: plotT, width: plotW, height: plotH }, plotClip);
+  var dotClip = s("clipPath", { id: "dot-clip" }, defs);
+  s("rect", {
+    x: plotL - DOT_R_ACTIVE, y: plotT - DOT_R_ACTIVE,
+    width: plotW + 2 * DOT_R_ACTIVE, height: plotH + 2 * DOT_R_ACTIVE
+  }, dotClip);
+
+  /* Layers, back to front */
+  var gridLayer = s("g", {}, svg);
+
   var yTitle = s("text", {
     class: "axis-title",
     x: 0, y: 0,
@@ -201,36 +455,24 @@
   }, svg);
   yTitle.textContent = "Total failures";
 
-  /* X-axis baseline, ticks and year labels */
   s("line", { class: "baseline", x1: plotL, x2: plotR, y1: plotB, y2: plotB }, svg);
-  QUARTERS.forEach(function (q, i) {
-    var m = q.match(/^(\d{4}) Q1$/);
-    var year = m ? m[1] : (i === 0 ? q.slice(0, 4) : null);
-    if (year === null) return;
-    var x = xCenter(i);
-    s("line", { class: "tick-line", x1: x, x2: x, y1: plotB, y2: plotB + 4 }, svg);
-    s("text", { class: "tick", x: x, y: plotB + 18, "text-anchor": "middle" }, svg)
-      .textContent = year;
-  });
+  var xTickLayer = s("g", {}, svg);
   s("text", {
     class: "axis-title",
     x: (plotL + plotR) / 2, y: H - 8,
     "text-anchor": "middle"
   }, svg).textContent = "Quarter";
 
-  /* Dots, including zero counts */
+  var modelLayer = s("g", { "clip-path": "url(#plot-clip)" }, svg);
+  var dotLayer = s("g", { "clip-path": "url(#dot-clip)" }, svg);
+  var crosshairLayer = s("g", { "clip-path": "url(#plot-clip)" }, svg);
+
+  /* Dots, including zero counts. Positions are set by render(). */
   var dotsByIdx = [];
   for (var i = 0; i < N; i++) dotsByIdx.push([]);
   CLASSES.forEach(function (rpm, ci) {
-    var series = CUM[rpm];
     for (var i = 0; i < N; i++) {
-      var v = series[i];
-      var c = s("circle", {
-        class: "dot rpm-" + rpm,
-        cx: xCenter(i) + OFFSETS[ci],
-        cy: yScale(v),
-        r: 4
-      }, svg);
+      var c = s("circle", { class: "dot rpm-" + rpm, r: DOT_R }, dotLayer);
       dotsByIdx[i].push(c);
     }
   });
@@ -238,23 +480,14 @@
   /* Model M1b (failure rate by drive age): 95% range band + expected line, behind the dots.
      Color comes from the class's dot, so pages with their own series keys work too. */
   var MODEL = DATA.model || null;
+  var modelShapes = [];
   if (MODEL) {
-    var firstDot = dotsByIdx[0][0];
     CLASSES.forEach(function (rpm, ci) {
-      var m = MODEL[rpm];
-      if (!m) return;
+      if (!MODEL[rpm]) return;
       var color = getComputedStyle(dotsByIdx[0][ci]).fill;
-      var x = function (i) { return xCenter(i) + OFFSETS[ci]; };
-      var top = m.high.map(function (v, i) { return x(i) + "," + yScale(Math.min(v, scale.top)); });
-      var bottom = m.low.map(function (v, i) { return x(i) + "," + yScale(v); }).reverse();
-      svg.insertBefore(s("polygon", {
-        class: "model-band", points: top.concat(bottom).join(" "), fill: color
-      }), firstDot);
-      svg.insertBefore(s("polyline", {
-        class: "model-line",
-        points: m.expected.map(function (v, i) { return x(i) + "," + yScale(v); }).join(" "),
-        stroke: color
-      }), firstDot);
+      var band = s("polygon", { class: "model-band", fill: color }, modelLayer);
+      var line = s("polyline", { class: "model-line", stroke: color }, modelLayer);
+      modelShapes.push({ rpm: rpm, offset: OFFSETS[ci], band: band, line: line });
     });
     var key = h("span", "model-key");
     key.appendChild(h("span", "line-swatch"));
@@ -267,20 +500,123 @@
     class: "crosshair",
     x1: 0, x2: 0, y1: plotT, y2: plotB,
     visibility: "hidden"
-  }, svg);
+  }, crosshairLayer);
 
-  /* Hit targets, one per quarter, on top */
-  var hitRects = [];
-  for (var i = 0; i < N; i++) {
-    hitRects.push(s("rect", {
-      class: "hit",
-      x: plotL + i * slotW, y: plotT, width: slotW, height: plotH
-    }, svg));
+  /* Hit target over the whole plot; the quarter comes from the mouse position */
+  var hit = s("rect", { class: "hit", x: plotL, y: plotT, width: plotW, height: plotH }, svg);
+
+  /* Scroll bars, shown only while zoomed in: x under the year labels, y right of the plot */
+  var BAR_SIZE = 6;
+  var X_BAR_Y = plotB + 28;
+  var Y_BAR_X = plotR + 5;
+  var xBar = s("g", { class: "scrollbar" }, svg);
+  var xTrack = s("rect", {
+    class: "scroll-track", x: plotL, y: X_BAR_Y, width: plotW, height: BAR_SIZE, rx: BAR_SIZE / 2
+  }, xBar);
+  var xThumb = s("rect", { class: "scroll-thumb", y: X_BAR_Y, height: BAR_SIZE, rx: BAR_SIZE / 2 }, xBar);
+  var yBar = s("g", { class: "scrollbar" }, svg);
+  var yTrack = s("rect", {
+    class: "scroll-track", x: Y_BAR_X, y: plotT, width: BAR_SIZE, height: plotH, rx: BAR_SIZE / 2
+  }, yBar);
+  var yThumb = s("rect", { class: "scroll-thumb", x: Y_BAR_X, width: BAR_SIZE, rx: BAR_SIZE / 2 }, yBar);
+
+  /* Quarters get their own labels ("2014 Q3") once each one is at least this wide */
+  var MIN_QUARTER_LABEL_PX = 64;
+
+  /**
+   * Label for a quarter's x tick: every quarter when zoomed in far enough, otherwise
+   * the year at each Q1 (and at the first quarter).
+   *
+   * @param {number} i - Index of the quarter.
+   * @param {boolean} shouldLabelEveryQuarter - Whether there's room to name each quarter.
+   * @returns {string|null} The label, or null for no tick.
+   */
+  function quarterLabel(i, shouldLabelEveryQuarter) {
+    if (shouldLabelEveryQuarter) return QUARTERS[i];
+    var q1Match = QUARTERS[i].match(/^(\d{4}) Q1$/);
+    if (q1Match) return q1Match[1];
+    if (i === 0) return QUARTERS[i].slice(0, 4);
+    return null;
+  }
+
+  /** Draw the gridlines and y labels for the current view. */
+  function renderYAxis() {
+    clearChildren(gridLayer);
+    var yStep = ySpan() >= scale.top ? scale.step : tickStep(ySpan());
+    var firstTick = Math.ceil(view.y0 / yStep) * yStep;
+    for (var tickValue = firstTick; tickValue <= view.y1; tickValue += yStep) {
+      var tickY = yScale(tickValue);
+      s("line", { class: "grid", x1: plotL, x2: plotR, y1: tickY, y2: tickY }, gridLayer);
+      s("text", { class: "tick", x: plotL - 8, y: tickY + 4, "text-anchor": "end" }, gridLayer)
+        .textContent = fmt(tickValue);
+    }
+  }
+
+  /** Draw the x ticks and labels for the current view. */
+  function renderXAxis() {
+    clearChildren(xTickLayer);
+    var slotPx = plotW / xSpan();
+    var shouldLabelEveryQuarter = slotPx >= MIN_QUARTER_LABEL_PX;
+    for (var i = 0; i < N; i++) {
+      var tickX = xCenter(i);
+      if (tickX < plotL || tickX > plotR) continue;
+      var text = quarterLabel(i, shouldLabelEveryQuarter);
+      if (text === null) continue;
+      s("line", { class: "tick-line", x1: tickX, x2: tickX, y1: plotB, y2: plotB + 4 }, xTickLayer);
+      s("text", { class: "tick", x: tickX, y: plotB + 18, "text-anchor": "middle" }, xTickLayer)
+        .textContent = text;
+    }
+  }
+
+  /** Move the dots and model shapes to their places in the current view. */
+  function renderData() {
+    CLASSES.forEach(function (rpm, ci) {
+      for (var i = 0; i < N; i++) {
+        var dot = dotsByIdx[i][ci];
+        dot.setAttribute("cx", xCenter(i) + OFFSETS[ci]);
+        dot.setAttribute("cy", yScale(CUM[rpm][i]));
+      }
+    });
+    modelShapes.forEach(function (shape) {
+      var classModel = MODEL[shape.rpm];
+      var x = function (i) { return xCenter(i) + shape.offset; };
+      var top = classModel.high.map(function (v, i) { return x(i) + "," + yScale(Math.min(v, scale.top)); });
+      var bottom = classModel.low.map(function (v, i) { return x(i) + "," + yScale(v); }).reverse();
+      shape.band.setAttribute("points", top.concat(bottom).join(" "));
+      shape.line.setAttribute("points",
+        classModel.expected.map(function (v, i) { return x(i) + "," + yScale(v); }).join(" "));
+    });
+  }
+
+  /** Size and place the scroll bar thumbs, and hide the bars when not zoomed. */
+  function renderScrollbars() {
+    var barVisibility = isFullView() ? "hidden" : "visible";
+    xBar.setAttribute("visibility", barVisibility);
+    yBar.setAttribute("visibility", barVisibility);
+    xThumb.setAttribute("x", plotL + view.x0 / N * plotW);
+    xThumb.setAttribute("width", xSpan() / N * plotW);
+    yThumb.setAttribute("y", plotT + (scale.top - view.y1) / scale.top * plotH);
+    yThumb.setAttribute("height", ySpan() / scale.top * plotH);
+  }
+
+  /**
+   * Redraw everything that depends on the view. A keyboard tooltip moves with its
+   * quarter; a mouse tooltip switches to whichever quarter is now under the mouse.
+   */
+  function render() {
+    renderYAxis();
+    renderXAxis();
+    renderData();
+    renderScrollbars();
+    if (hoverIdx === null) update();
+    else hoverAt(lastHoverEvent);
   }
 
   /* Tooltip and highlight */
   var shown = null;
   var hoverIdx = null;
+  // The latest mouse event over the plot. Set exactly when hoverIdx is set.
+  var lastHoverEvent = null;
   var keyIdx = null;
   var keyFocus = false;
 
@@ -294,8 +630,23 @@
     dotsByIdx[i].forEach(function (c) { c.setAttribute("r", r); });
   }
 
+  /**
+   * Put the crosshair on a quarter, or hide it if that quarter is off screen.
+   *
+   * @param {number} i - Index of the quarter.
+   * @returns {boolean} Whether the quarter is on screen.
+   */
+  function moveCrosshair(i) {
+    var crosshairX = xCenter(i);
+    var isOnScreen = crosshairX >= plotL && crosshairX <= plotR;
+    crosshair.setAttribute("x1", crosshairX);
+    crosshair.setAttribute("x2", crosshairX);
+    crosshair.setAttribute("visibility", isOnScreen ? "visible" : "hidden");
+    return isOnScreen;
+  }
+
   function fillTip(i) {
-    while (tip.firstChild) tip.removeChild(tip.firstChild);
+    clearChildren(tip);
     tip.appendChild(h("div", "q", QUARTERS[i]));
     CLASSES.forEach(function (rpm) {
       var row = h("div", "row");
@@ -332,7 +683,7 @@
     if (hoverIdx !== null) idx = hoverIdx;
     else if (keyFocus && keyIdx !== null) idx = keyIdx;
 
-    if (shown !== null && shown !== idx) setRadius(shown, 4);
+    if (shown !== null && shown !== idx) setRadius(shown, DOT_R);
     shown = idx;
 
     if (idx === null) {
@@ -341,27 +692,117 @@
       return;
     }
 
-    var xc = xCenter(idx);
-    crosshair.setAttribute("x1", xc);
-    crosshair.setAttribute("x2", xc);
-    crosshair.setAttribute("visibility", "visible");
-    setRadius(idx, 6);
+    setRadius(idx, DOT_R_ACTIVE);
+    var isOnScreen = moveCrosshair(idx);
+    if (!isOnScreen) {
+      // Panned or zoomed away from the highlighted quarter
+      tip.hidden = true;
+      return;
+    }
     fillTip(idx);
     tip.hidden = false;
 
-    var r = svg.getBoundingClientRect();
-    var sc = r.width / W;
+    var svgRect = svg.getBoundingClientRect();
+    var pxPerUnit = svgRect.width / W;
     if (evt && typeof evt.clientX === "number") {
       placeTip(evt.clientX, evt.clientY);
     } else {
-      placeTip(r.left + xc * sc, r.top + plotT * sc);
+      placeTip(svgRect.left + xCenter(idx) * pxPerUnit, svgRect.top + plotT * pxPerUnit);
     }
   }
 
-  hitRects.forEach(function (rect, i) {
-    rect.addEventListener("mouseenter", function (e) { hoverIdx = i; update(e); });
-    rect.addEventListener("mousemove", function (e) { hoverIdx = i; update(e); });
-    rect.addEventListener("mouseleave", function () { hoverIdx = null; update(); });
+  /**
+   * Show the tooltip for the quarter under the mouse.
+   *
+   * @param {MouseEvent} e - A mouse event over the plot.
+   */
+  function hoverAt(e) {
+    lastHoverEvent = e;
+    hoverIdx = quarterAt(toSvgPoint(e).x);
+    update(e);
+  }
+  hit.addEventListener("mouseenter", hoverAt);
+  hit.addEventListener("mousemove", hoverAt);
+  hit.addEventListener("mouseleave", function () {
+    hoverIdx = null;
+    lastHoverEvent = null;
+    update();
+  });
+
+  /* Scroll wheel zooms around the mouse. When there's nothing left to zoom (scrolling
+     down fully zoomed out, or up fully zoomed in) and for sideways swipes, the event is
+     left alone so the page and the chart's wrapper still scroll. */
+  svg.addEventListener("wheel", function (e) {
+    var isMostlySideways = Math.abs(e.deltaX) >= Math.abs(e.deltaY);
+    if (isMostlySideways) return;
+    var isZoomingOut = e.deltaY > 0;
+    if (isZoomingOut && isFullView()) return;
+    if (!isZoomingOut && isMaxZoom()) return;
+    e.preventDefault();
+    var deltaPx = e.deltaY;
+    if (e.deltaMode === 1) deltaPx *= WHEEL_LINE_PX;
+    else if (e.deltaMode === 2) deltaPx *= plotH;
+    var point = toSvgPoint(e);
+    var plotX = clamp(point.x, plotL, plotR);
+    var plotY = clamp(point.y, plotT, plotB);
+    if (hoverIdx !== null) lastHoverEvent = e;
+    zoomAround(slotAt(plotX), valueAt(plotY), Math.exp(deltaPx * WHEEL_SPEED));
+  }, { passive: false });
+
+  /* Double-click resets the zoom, except on the scroll bars, where it's a fast drag or click */
+  svg.addEventListener("dblclick", function (e) {
+    var isOnScrollbar = e.target.closest(".scrollbar") !== null;
+    if (isOnScrollbar) return;
+    resetView();
+  });
+
+  /**
+   * Let a scroll bar thumb be dragged.
+   *
+   * @param {SVGElement} thumb - The thumb to drag.
+   * @param {function(number, number, View): void} onDrag - Called on each move with the
+   *   distance dragged in SVG units (x, y) and the view when the drag started.
+   */
+  function makeDraggable(thumb, onDrag) {
+    var dragStart = null;
+    thumb.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      thumb.setPointerCapture(e.pointerId);
+      dragStart = { point: toSvgPoint(e), view: view };
+      thumb.classList.add("dragging");
+    });
+    thumb.addEventListener("pointermove", function (e) {
+      if (dragStart === null) return;
+      var point = toSvgPoint(e);
+      onDrag(point.x - dragStart.point.x, point.y - dragStart.point.y, dragStart.view);
+    });
+    /** Stop dragging when the pointer is released or the drag is cancelled. */
+    function endDrag() {
+      dragStart = null;
+      thumb.classList.remove("dragging");
+    }
+    thumb.addEventListener("pointerup", endDrag);
+    thumb.addEventListener("pointercancel", endDrag);
+  }
+
+  makeDraggable(xThumb, function (dx, dy, startView) {
+    var slotsMoved = dx / plotW * N;
+    setView(startView.x0 + slotsMoved, xSpan(), view.y0, ySpan());
+  });
+  makeDraggable(yThumb, function (dx, dy, startView) {
+    var failuresMoved = -dy / plotH * scale.top;
+    setView(view.x0, xSpan(), startView.y0 + failuresMoved, ySpan());
+  });
+
+  /* Clicking a scroll bar track centers the view on that spot */
+  xTrack.addEventListener("pointerdown", function (e) {
+    var centerSlot = (toSvgPoint(e).x - plotL) / plotW * N;
+    setView(centerSlot - xSpan() / 2, xSpan(), view.y0, ySpan());
+  });
+  yTrack.addEventListener("pointerdown", function (e) {
+    var centerValue = (plotB - toSvgPoint(e).y) / plotH * scale.top;
+    setView(view.x0, xSpan(), centerValue - ySpan() / 2, ySpan());
   });
 
   svg.addEventListener("focus", function () {
@@ -379,10 +820,20 @@
   svg.addEventListener("keydown", function (e) {
     keyFocus = true; // arrow keys after a mouse click still work
     var cur = keyIdx === null ? N - 1 : keyIdx;
+    // Keyboard zoom centers on the selected quarter, or on the middle of the view if none is selected
+    var zoomAnchorX = keyIdx === null ? (view.x0 + view.x1) / 2 : keyIdx + 0.5;
     if (e.key === "ArrowLeft") {
       keyIdx = Math.max(0, cur - 1);
+      keepQuarterInView(keyIdx);
     } else if (e.key === "ArrowRight") {
       keyIdx = Math.min(N - 1, cur + 1);
+      keepQuarterInView(keyIdx);
+    } else if (e.key === "+" || e.key === "=") {
+      zoomAround(zoomAnchorX, view.y0, 1 / KEY_ZOOM);
+    } else if (e.key === "-") {
+      zoomAround(zoomAnchorX, view.y0, KEY_ZOOM);
+    } else if (e.key === "0") {
+      resetView();
     } else if (e.key === "Escape") {
       keyIdx = null;
       update();
@@ -394,6 +845,11 @@
     update();
   });
 
+  /* How to zoom, under the chart */
+  wrap.insertAdjacentElement("afterend", h("p", "note",
+    "Scroll on the chart to zoom in and out. Drag the scroll bars to move around, or double-click to zoom back out."));
+
+  render();
 
   /* Footer */
   var footer = $("footer");
