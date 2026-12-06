@@ -15,6 +15,10 @@ older models. Each model's share of its class is then based on its eligible driv
 --latest-model-year overrides the year for one run; --all-eras disables the limit (writes the
 all-era comparison sample).
 
+--earliest-model-year is the same kind of hard limit from the other side: only drives first seen
+in or after that year. Pair it with --all-eras to sample only newer drives, e.g. to test the main
+sample's model on drives it never saw.
+
 Models in --exclude-models are dropped before sampling. The defaults are:
   ST3000DM001   28% annualized failure rate; a problem with that model, not a spin-speed effect
   WDC WD30EFRX  the only 5400 RPM model with 1,000+ drives; a one-model class can't separate
@@ -23,6 +27,7 @@ Models in --exclude-models are dropped before sampling. The defaults are:
 Usage:
     python sample_by_rpm.py                                          # era-matched -> sample.parquet
     python sample_by_rpm.py --all-eras --out sample_all_eras.parquet # all eras
+    python sample_by_rpm.py --all-eras --earliest-model-year 2017 --out sample_2017_on.parquet
   options: [--per-class N] [--latest-model-year YEAR] [--max-model-share 1.0] [--seed 42]
            [--exclude-models ST3000DM001 "WDC WD30EFRX" ...]
 """
@@ -98,6 +103,8 @@ def main() -> None:
                     help=f"only drives first seen in or before this year (default: LATEST_MODEL_YEAR = {LATEST_MODEL_YEAR})")
     ap.add_argument("--all-eras", action="store_true",
                     help="disable era matching: drives from every year are eligible")
+    ap.add_argument("--earliest-model-year", type=int, default=None,
+                    help="only drives first seen in or after this year (default: no lower limit)")
     ap.add_argument("--max-model-share", type=float, default=1.0,
                     help="cap on one model's share of its class (1.0 = no cap, fully proportional)")
     ap.add_argument("--seed", type=int, default=42)
@@ -130,6 +137,12 @@ def main() -> None:
         print(f"Era matching ON: only drives first seen by {args.latest_model_year} are eligible; "
               f"removed {late.sum():,} later drives ({models_before - d.model.nunique()} models left "
               f"with no eligible drives)")
+    if args.earliest_model_year is not None:
+        first_seen_year = pd.to_datetime(d.first_date).dt.year
+        is_too_early = first_seen_year < args.earliest_model_year
+        d = d[~is_too_early]
+        print(f"Lower era limit ON: only drives first seen in or after {args.earliest_model_year} are "
+              f"eligible; removed {is_too_early.sum():,} earlier drives")
     if d.empty:
         raise SystemExit("No drives left after exclusions and era filter.")
     before = len(d)

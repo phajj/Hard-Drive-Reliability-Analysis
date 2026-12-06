@@ -7,6 +7,7 @@ uses a as a delayed entry (left truncation).
 """
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test
 from scipy.optimize import minimize
@@ -85,8 +86,30 @@ def piecewise_rates(a, t, d, edges=AGE_INTERVALS, level=0.95) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def piecewise_fit(a0: ArrayLike, first_day: ArrayLike, end_day: ArrayLike, failed: ArrayLike,
+                  edges: list[float] = AGE_INTERVALS, level: float = 0.95) -> pd.DataFrame:
+    """Fit the piecewise rates to drives described by calendar days, as piecewise_curve does.
+
+    Args:
+        a0: Each drive's age in years on its first day.
+        first_day: Each drive's first day, as a day number.
+        end_day: The day after each drive's last report, as a day number.
+        failed: 1 if the drive failed on its last report, else 0.
+        edges: The age interval edges in years.
+        level: The confidence level for each rate's range.
+
+    Returns:
+        One row per age interval, as piecewise_rates returns.
+    """
+    entry_ages = np.asarray(a0, float)
+    first_days = np.asarray(first_day, float)
+    end_days = np.asarray(end_day, float)
+    exit_ages = entry_ages + (end_days - first_days) / DAYS_PER_YEAR
+    return piecewise_rates(entry_ages, exit_ages, failed, edges, level)
+
+
 def piecewise_curve(a0, first_day, end_day, failed, period_start, period_end,
-                    edges=AGE_INTERVALS, level=0.95) -> dict:
+                    edges=AGE_INTERVALS, level=0.95, rates: pd.DataFrame | None = None) -> dict:
     """The piecewise model drawn over calendar time.
 
     Drive i is a0[i] years old on day first_day[i] and ages one day per day until end_day[i]
@@ -94,6 +117,22 @@ def piecewise_curve(a0, first_day, end_day, failed, period_start, period_end,
     in the same day numbers. E[q, j] = drive-years spent in age interval j during period q.
     Expected failures by the end of period q: mu_q = sum over periods up to q and intervals j of
     r_j * E[q, j]. The range is the Poisson interval around mu_q (pointwise, rates taken as known).
+
+    Args:
+        a0: Each drive's age in years on its first day.
+        first_day: Each drive's first day, as a day number.
+        end_day: The day after each drive's last report, as a day number.
+        failed: 1 if the drive failed on its last report, else 0.
+        period_start: The first day of each period.
+        period_end: The day after each period ends.
+        edges: The age interval edges in years.
+        level: The confidence level for the rates and the range.
+        rates: Rates fitted to other drives (piecewise_fit), to test that fit on drives it
+            never saw. When None, the rates are fitted to these same drives.
+
+    Returns:
+        "rates" (one row per age interval), "expected" (failures by the end of each period),
+        and "low" and "high" (the range around it).
     """
     from scipy.stats import poisson
     a0, first_day, end_day = (np.asarray(x, float) for x in (a0, first_day, end_day))
@@ -103,8 +142,8 @@ def piecewise_curve(a0, first_day, end_day, failed, period_start, period_end,
     age = lambda day: a0[:, None] + (day - first_day[:, None]) / DAYS_PER_YEAR
     E = interval_exposure(age(s), age(e), edges).sum(axis=0)   # shape (periods, intervals)
 
-    t = a0 + (end_day - first_day) / DAYS_PER_YEAR
-    rates = piecewise_rates(a0, t, failed, edges, level)
+    if rates is None:
+        rates = piecewise_fit(a0, first_day, end_day, failed, edges, level)
     r = rates.rate.fillna(0).to_numpy()
     mu = np.cumsum(E @ r)
     alpha = 1 - level

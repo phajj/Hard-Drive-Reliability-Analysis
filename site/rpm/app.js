@@ -144,7 +144,11 @@
     var intervals = DATA.model && DATA.model[c.rpm] ? DATA.model[c.rpm].intervals : null;
     if (intervals) {
       var ages = h("details", "models");
-      var asum = h("summary", "", "Failure rate by drive age");
+      // On a model-check page the rates come from another sample (DATA.model_fit_file)
+      var ageRatesTitle = DATA.model_fit_file
+        ? "Model's failure rate by drive age (fitted to " + DATA.model_fit_file + ")"
+        : "Failure rate by drive age";
+      var asum = h("summary", "", ageRatesTitle);
       asum.appendChild(h("span", "chev"));
       ages.appendChild(asum);
       var tbl = h("table", "age-rates");
@@ -908,6 +912,15 @@
       "in that interval. A drive’s age is its power-on hours at its first report plus the time since. The expected " +
       "total by a quarter adds up, for every interval, r × drive-years spent in that interval up to that quarter. The " +
       "shaded band is the 95% Poisson range around it, quarter by quarter. Dots outside it mean the model misses there."));
+    if (DATA.model_fit_file) {
+      footer.appendChild(h("p", "", "Model check: the rates were fitted to " + DATA.model_fit_file +
+        " and never saw these drives. They're applied unchanged to this sample's " +
+        "drive-years, so the line is a prediction, not a fit."));
+      var checkNotes = DATA.model_check_notes || [];
+      for (var noteIndex = 0; noteIndex < checkNotes.length; noteIndex++) {
+        footer.appendChild(h("p", "", checkNotes[noteIndex]));
+      }
+    }
   }
   footer.appendChild(h("p", "", "Source: Backblaze Hard Drive Data, sample file " + META.sample_file + "."));
   footer.appendChild(h("p", "", "Generated " + mdy(META.generated) + "."));
