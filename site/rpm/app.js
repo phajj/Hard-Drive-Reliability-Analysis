@@ -515,14 +515,27 @@
      Color comes from the class's dot, so pages with their own series keys work too. */
   var MODEL = DATA.model || null;
   var modelShapes = [];
+
+  /** Give each model band and line its class's dot color, which depends on the theme. */
+  function colorModelShapes() {
+    for (var shapeIndex = 0; shapeIndex < modelShapes.length; shapeIndex++) {
+      var shape = modelShapes[shapeIndex];
+      var classColor = getComputedStyle(dotsByIdx[0][shape.classIndex]).fill;
+      shape.band.setAttribute("fill", classColor);
+      shape.line.setAttribute("stroke", classColor);
+    }
+  }
+
   if (MODEL) {
     CLASSES.forEach(function (rpm, ci) {
       if (!MODEL[rpm]) return;
-      var color = getComputedStyle(dotsByIdx[0][ci]).fill;
-      var band = s("polygon", { class: "model-band", fill: color }, modelLayer);
-      var line = s("polyline", { class: "model-line", stroke: color }, modelLayer);
-      modelShapes.push({ rpm: rpm, offset: OFFSETS[ci], band: band, line: line });
+      var band = s("polygon", { class: "model-band" }, modelLayer);
+      var line = s("polyline", { class: "model-line" }, modelLayer);
+      modelShapes.push({ rpm: rpm, classIndex: ci, offset: OFFSETS[ci], band: band, line: line });
     });
+    colorModelShapes();
+    // The light/dark switch in the site nav changes the dot colors
+    document.addEventListener("themechange", colorModelShapes);
     var key = h("span", "model-key");
     key.appendChild(h("span", "line-swatch"));
     key.appendChild(document.createTextNode("Model: failure rate by drive age (shaded: 95% range)"));
@@ -908,7 +921,8 @@
   }
 
   /* Back to where the reader was before switching the toggle. Waits for "load" because the
-     deferred site nav (nav.js) and the fonts change the page height after this script runs. */
+     site nav (nav.js draws it on DOMContentLoaded) and the fonts change the page height
+     after this script runs. */
   var savedScrollY = sessionStorage.getItem(SCROLL_KEY);
   if (savedScrollY !== null) {
     sessionStorage.removeItem(SCROLL_KEY);
