@@ -1,4 +1,4 @@
-# CLAUDE.md
+cl# CLAUDE.md
 
 Notes for Claude assisting us with working in this repo.
 

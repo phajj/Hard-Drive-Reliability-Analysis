@@ -13,10 +13,15 @@ This project will model hard drive reliability from real world failure rate data
 |---|---|
 | Python 3.12 | All the scripts |
 | DuckDB (+ `iceberg` and `httpfs` extensions) | Querying the full dataset remotely with SQL, no download needed |
-| pandas | Working with query results and writing the CSVs |
+| pandas + NumPy | Working with query results and writing the CSVs |
+| PyArrow | Reading and writing the Parquet files in `rpm_analysis/` |
+| lifelines | Kaplan-Meier survival curves and log-rank tests (`modeling/`) |
+| SciPy | Fitting Weibull models and chi-square tests (`modeling/`) |
 | python-dotenv | Loading the Backblaze access keys from `.env` |
 | Backblaze Drive Stats | The data: daily reports on every drive in Backblaze's data centers |
 | Apache Iceberg on Backblaze B2 | Backblaze's hosted copy of the data that DuckDB reads from |
+| Node.js 20+ + Express | Serving the results website (`server.js`) |
+| HTML, CSS, JavaScript (SVG charts) | The website pages and charts, no front-end framework |
 | Git + GitHub | Version control |
 | Claude Code | AI coding assistant, used to help write the scripts and docs |
 
