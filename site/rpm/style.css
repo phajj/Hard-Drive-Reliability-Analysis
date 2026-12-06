@@ -233,6 +233,10 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
   border-radius: 999px;
 }
 .sample-switch a:hover { color: var(--text); }
+/* Included/Removed toggle for one drive model, under the tabs (built by app.js) */
+.model-toggle { align-items: center; }
+.model-toggle .toggle-label { color: var(--muted); margin-right: 4px; }
+.sample-switch a[aria-current="true"],
 .sample-switch a[aria-current="page"] {
   color: var(--text);
   background: var(--surface);
