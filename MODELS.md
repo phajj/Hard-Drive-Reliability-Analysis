@@ -110,6 +110,24 @@ Quarters where the real total falls outside the 95% range, out of 54:
 - **5700 RPM** is low at every age (0.2%–0.6%).
 - **5900 RPM** fits worse. Its failures piled up in 2015–2017 at every age, so the cause is tied to *when*, not *how old*. An age model can't capture that.
 
+### Refit without the bad Seagate model
+5900 RPM has two Seagate models. `ST31500541AS` (1.5 TB, 2013–2018) failed about 10% a year across every drive Backblaze ran (about 11% in our samples); `ST4000DM000` failed about 2.6%. We removed `ST31500541AS` and refit M1b the same way (same age intervals, same math).
+
+Code: `modeling/refit_without_bad_model.py`. The copies without it are `rpm_analysis/sample_no_bad_model.parquet` and `sample_all_eras_no_bad_model.parquet`. Results are in `data/models/m1b_refit_*.csv`.
+
+5900 RPM quarters outside the 95% range, out of 54:
+
+| Sample | With it | Without it |
+|---|---|---|
+| Main (era-matched) | 25 | 0 |
+| All eras | 24 | 16 |
+
+- 282 drives and 54 failures come out. 5900 RPM's AFR drops from 2.74% to 2.59% (main sample).
+- The rates that move are at ages 3–6, where the bad model's failures were: 4–5 years goes from 2.52% to 2.03% (main sample). The other intervals barely change.
+- **Main sample:** the bad model was the whole problem. Without it, M1b fits every quarter.
+- **All eras:** the fit improves but 16 quarters are still too high, all in 2014–2018. In both samples, `ST4000DM000` drives first seen in 2013–2014 failed more than those from 2015–2016. The 2015–2016 drives failed about 2.0–2.5% a year. The gap is bigger in the all-eras sample: its 2013 drives failed 4.5% a year, against 3.75% in the main sample. That is a when-it-was-installed effect, which an age-only model can't capture.
+- 5700 and 7200 RPM don't change: the bad model is only in 5900.
+
 ### Assumptions
 - The rate depends only on age.
 - Drives fail independently.

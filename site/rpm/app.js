@@ -7,7 +7,13 @@
     if (a.getAttribute("href") === page) a.setAttribute("aria-current", "page");
   });
 
-  var DATA = window.DATA;
+  /* Some pages also carry a second fit of the same model with one bad drive model left out
+     (DATA.excluded_model, DATA.without_excluded_model). "?exclude=<model>" shows that one. */
+  var PAGE_DATA = window.DATA;
+  var EXCLUDED_MODEL = PAGE_DATA.excluded_model || null;
+  var urlParams = new URLSearchParams(location.search);
+  var isExcludingModel = EXCLUDED_MODEL !== null && urlParams.get("exclude") === EXCLUDED_MODEL;
+  var DATA = isExcludingModel ? PAGE_DATA.without_excluded_model : PAGE_DATA;
   var SVG_NS = "http://www.w3.org/2000/svg";
   var META = DATA.meta;
   var SUMMARY = DATA.summary;
@@ -63,6 +69,34 @@
     return wrap;
   }
   var SHOWS_LOGOS = !!(LABELS || LOGOS[DATA.maker]);
+
+  /* Toggle for the excluded model, under the page's tabs. Each option is a link to this page
+     with or without "?exclude=". The scroll position is saved so the reload doesn't jump. */
+  var SCROLL_KEY = "restoreScrollY";
+  if (EXCLUDED_MODEL !== null) {
+    var toggle = h("nav", "sample-switch model-toggle");
+    toggle.setAttribute("aria-label", EXCLUDED_MODEL + " drives");
+    var excludedNote = PAGE_DATA.excluded_model_note ? " (" + PAGE_DATA.excluded_model_note + ")" : "";
+    toggle.appendChild(h("span", "toggle-label", EXCLUDED_MODEL + excludedNote + ":"));
+    var toggleOptions = [
+      { text: "Included", href: page, isCurrent: !isExcludingModel },
+      { text: "Removed", href: page + "?exclude=" + encodeURIComponent(EXCLUDED_MODEL), isCurrent: isExcludingModel }
+    ];
+    for (var optionIndex = 0; optionIndex < toggleOptions.length; optionIndex++) {
+      var option = toggleOptions[optionIndex];
+      var optionLink = h("a", "", option.text);
+      optionLink.href = option.href;
+      if (option.isCurrent) optionLink.setAttribute("aria-current", "true");
+      optionLink.addEventListener("click", function (e) {
+        // Only a plain click reloads this tab; a ctrl/middle click opens another one
+        var isPlainClick = e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+        if (isPlainClick) sessionStorage.setItem(SCROLL_KEY, String(window.scrollY));
+      });
+      toggle.appendChild(optionLink);
+    }
+    var tabs = document.querySelector(".sample-switch");
+    tabs.insertAdjacentElement("afterend", toggle);
+  }
 
   /* Subtitle */
   var perClass = Array.from(new Set(SUMMARY.map(function (c) { return c.drives; })));
@@ -481,14 +515,27 @@
      Color comes from the class's dot, so pages with their own series keys work too. */
   var MODEL = DATA.model || null;
   var modelShapes = [];
+
+  /** Give each model band and line its class's dot color, which depends on the theme. */
+  function colorModelShapes() {
+    for (var shapeIndex = 0; shapeIndex < modelShapes.length; shapeIndex++) {
+      var shape = modelShapes[shapeIndex];
+      var classColor = getComputedStyle(dotsByIdx[0][shape.classIndex]).fill;
+      shape.band.setAttribute("fill", classColor);
+      shape.line.setAttribute("stroke", classColor);
+    }
+  }
+
   if (MODEL) {
     CLASSES.forEach(function (rpm, ci) {
       if (!MODEL[rpm]) return;
-      var color = getComputedStyle(dotsByIdx[0][ci]).fill;
-      var band = s("polygon", { class: "model-band", fill: color }, modelLayer);
-      var line = s("polyline", { class: "model-line", stroke: color }, modelLayer);
-      modelShapes.push({ rpm: rpm, offset: OFFSETS[ci], band: band, line: line });
+      var band = s("polygon", { class: "model-band" }, modelLayer);
+      var line = s("polyline", { class: "model-line" }, modelLayer);
+      modelShapes.push({ rpm: rpm, classIndex: ci, offset: OFFSETS[ci], band: band, line: line });
     });
+    colorModelShapes();
+    // The light/dark switch in the site nav changes the dot colors
+    document.addEventListener("themechange", colorModelShapes);
     var key = h("span", "model-key");
     key.appendChild(h("span", "line-swatch"));
     key.appendChild(document.createTextNode("Model: failure rate by drive age (shaded: 95% range)"));
@@ -864,8 +911,23 @@
   }
   footer.appendChild(h("p", "", "Source: Backblaze Hard Drive Data, sample file " + META.sample_file + "."));
   footer.appendChild(h("p", "", "Generated " + mdy(META.generated) + "."));
+  if (isExcludingModel) {
+    footer.appendChild(h("p", "", "With " + EXCLUDED_MODEL + " removed, the model is the same; its rates are " +
+      "re-estimated from the remaining drives."));
+  }
   if (SHOWS_LOGOS) {
     footer.appendChild(h("p", "", "Seagate, Western Digital (WD) and Toshiba logos are trademarks of their owners, " +
       "used only to identify each company. This is a student project and isn't affiliated with or endorsed by any of them."));
+  }
+
+  /* Back to where the reader was before switching the toggle. Waits for "load" because the
+     site nav (nav.js draws it on DOMContentLoaded) and the fonts change the page height
+     after this script runs. */
+  var savedScrollY = sessionStorage.getItem(SCROLL_KEY);
+  if (savedScrollY !== null) {
+    sessionStorage.removeItem(SCROLL_KEY);
+    window.addEventListener("load", function () {
+      window.scrollTo(0, Number(savedScrollY));
+    });
   }
 })();

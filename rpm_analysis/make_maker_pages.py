@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from make_website import build_data, write_page
+from make_website import BAD_MODEL, BAD_MODEL_NOTE, build_data, write_page
 
 HERE = Path(__file__).parent
 SAMPLE = HERE / "sample_all_eras.parquet"
@@ -61,10 +61,42 @@ def render(heading, note, group, drives):
             .replace("__GROUP__", group).replace("__DRIVES__", drives))
 
 
+def add_bad_model_toggle(data: dict, sample: pd.DataFrame, sample_name: str,
+                         by: str = "rpm_class", order: list[str] | None = None) -> None:
+    """Attach a second fit without the bad model, for the page's Included/Removed toggle.
+
+    The model is the same (M1b); only its rates are re-estimated from the other drives.
+    Does nothing when the sample doesn't have the bad model.
+
+    Args:
+        data: The page data from build_data(). Gets the extra fit added to it.
+        sample: The drives the page was built from.
+        sample_name: Shown in the footer, e.g. the sample file's name.
+        by: The column that splits drives into series, as the page was built with.
+        order: The series order, as the page was built with.
+    """
+    is_bad_model = sample.model == BAD_MODEL
+    if not is_bad_model.any():
+        return
+    cleaned_sample = sample.loc[~is_bad_model]
+    cleaned_data = build_data(cleaned_sample, f"{sample_name}, without {BAD_MODEL}", by=by, order=order)
+    # Page settings that aren't data, so both views look the same. A new setting added to
+    # maker_page() or compare_page() needs adding here too.
+    for setting in ("maker", "labels", "class_noun"):
+        if setting in data:
+            cleaned_data[setting] = data[setting]
+    data["excluded_model"] = BAD_MODEL
+    data["excluded_model_note"] = BAD_MODEL_NOTE
+    data["without_excluded_model"] = cleaned_data
+
+
 def maker_page(key, s):
     name, labels, page, note = MAKERS[key]
-    data = build_data(s[s.manufacturer.isin(labels)], f"{SAMPLE.name} ({name} drives only)")
+    maker_sample = s[s.manufacturer.isin(labels)]
+    sample_name = f"{SAMPLE.name} ({name} drives only)"
+    data = build_data(maker_sample, sample_name)
     data["maker"] = key  # app.js shows this maker's logo on every card
+    add_bad_model_toggle(data, maker_sample, sample_name)
     html = render(f"{name}: drive failures by spin speed", note, "RPM class", f"{name} drives")
     return page, data, html
 
@@ -77,6 +109,7 @@ def compare_page():
     data = build_data(s, COMPARE_SAMPLE.name, by="maker", order=list(MAKERS))
     data["labels"] = {key: name for key, (name, *_) in MAKERS.items()}
     data["class_noun"] = "manufacturer"
+    add_bad_model_toggle(data, s, COMPARE_SAMPLE.name, by="maker", order=list(MAKERS))
     html = render("Seagate vs Western Digital vs Toshiba", COMPARE_NOTE, "manufacturer", "drives")
     return "compare.html", data, html
 

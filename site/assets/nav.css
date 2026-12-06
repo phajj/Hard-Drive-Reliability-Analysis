@@ -41,7 +41,24 @@
 }
 .site-nav-link:hover { color: var(--text, #0b0b0b); background: var(--grid, #e1e0d9); }
 .site-nav-link[aria-current="page"] { color: var(--text, #0b0b0b); background: var(--grid, #e1e0d9); }
-.site-nav a:focus-visible {
+/* Light/dark switch, pushed to the right end of the bar */
+.theme-toggle {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, #52514e);
+  background: none;
+  border: 1px solid var(--border, rgba(11, 11, 11, 0.10));
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-toggle:hover { color: var(--text, #0b0b0b); background: var(--grid, #e1e0d9); }
+.site-nav a:focus-visible,
+.theme-toggle:focus-visible {
   outline: 2px solid var(--text-2, #52514e);
   outline-offset: 2px;
 }
