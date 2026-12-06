@@ -30,10 +30,13 @@ from reliability import HOURS_PER_YEAR, piecewise_curve  # noqa: E402
 
 TEMPLATE = Path(__file__).with_name("website_template.html")
 
+# The known-bad model. modeling/refit_without_bad_model.py refits M1b without it.
+BAD_MODEL = "ST31500541AS"
+
 # Notes shown next to a model in a card's model list, e.g. for a known-bad model.
 # Rates are from data/samples/model_totals.csv (every drive, not just the sample).
 MODEL_NOTES = {
-    "ST31500541AS": "an old 1.5 TB Seagate (2013-2018) that failed roughly 10% a year",
+    BAD_MODEL: "an old 1.5 TB Seagate (2013-2018) that failed roughly 10% a year",
 }
 
 
