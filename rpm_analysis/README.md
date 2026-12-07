@@ -40,6 +40,7 @@ querying Backblaze's hosted copy, so it needs no access keys.
 | 5. Label RPM | Already done: `rpm` and `rpm_source` are filled in `models_to_label.csv` | |
 | 6a. Sample (main) | `python sample_by_rpm.py` | `sample.parquet`: era-matched, 5,000 drives per class |
 | 6b. Sample (all eras) | `python sample_by_rpm.py --all-eras --out sample_all_eras.parquet` | `sample_all_eras.parquet`: comparison sample |
+| 6c. Sample (since 2017) | `python sample_by_rpm.py --drives drives_from_iceberg.parquet --all-eras --earliest-model-year 2017 --out sample_2017_on.parquet` | `sample_2017_on.parquet`: drives the main model never saw |
 | 7. Website | `python make_website.py` | `../site/rpm/index.html` (served by the site, see the root README) |
 | 8. Maker pages | `python make_maker_pages.py seagate` (then `wd`, `toshiba`, `compare`) | `../site/manufacturers/`: the same page for one maker's drives, plus a page comparing all three |
 
@@ -64,6 +65,8 @@ querying Backblaze's hosted copy, so it needs no access keys.
   It's a hard limit: no drive first seen in the data after that year can be sampled, whatever
   its model, so all speed classes come from the same drive generation. Change it there, pass `--latest-model-year YEAR` for one
   run, or pass `--all-eras` to turn it off.
+- `--earliest-model-year YEAR`: only drives first seen in or after YEAR. Pair it with
+  `--all-eras`, or the default upper limit (2016) leaves nothing.
 - `--exclude-models A B ...`: models to drop (default: `ST3000DM001` and `"WDC WD30EFRX"`).
   Passing the flag replaces the defaults; pass it with no values to exclude nothing.
 - `--out FILE`: write the sample somewhere other than `sample.parquet` (useful for sensitivity runs)
@@ -79,6 +82,13 @@ querying Backblaze's hosted copy, so it needs no access keys.
 - The page shows **cumulative** failures per quarter (dots, one color per RPM class) and each class's AFR.
   It's built from `sample.parquet`. For the all-era sample, run
   `python make_website.py --sample sample_all_eras.parquet --out ../site/rpm/all_eras.html`.
+- **Model check page:** `python make_website.py --sample sample_2017_on.parquet --model-sample sample.parquet --out ../site/rpm/since_2017.html`.
+  `--model-sample` fits the rates to the main sample and applies them, unchanged, to the
+  since-2017 drives. The line is then a prediction for drives the model never saw. The script
+  prints how many quarters fall outside the 95% range.
+- **No zips?** `python drive_table_from_iceberg.py` builds the same drive table from Backblaze's
+  hosted copy (needs the repo's `.env` keys) as `drives_from_iceberg.parquet`. Pass it to
+  `sample_by_rpm.py` with `--drives`. Step 6c uses it.
 - The page's script is `site/rpm/app.js` and its styles are `site/rpm/style.css`. Edit them there, not in the template.
 - Each page's data is written to its own file next to it (`index.html` -> `index.data.js`).
 - Re-run it after redrawing the sample.

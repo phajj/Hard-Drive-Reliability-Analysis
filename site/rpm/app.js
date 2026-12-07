@@ -144,7 +144,11 @@
     var intervals = DATA.model && DATA.model[c.rpm] ? DATA.model[c.rpm].intervals : null;
     if (intervals) {
       var ages = h("details", "models");
-      var asum = h("summary", "", "Failure rate by drive age");
+      // On a model-check page the rates come from another sample (DATA.model_fit_file)
+      var ageRatesTitle = DATA.model_fit_file
+        ? "Model's failure rate by drive age (fitted to " + DATA.model_fit_file + ")"
+        : "Failure rate by drive age";
+      var asum = h("summary", "", ageRatesTitle);
       asum.appendChild(h("span", "chev"));
       ages.appendChild(asum);
       var tbl = h("table", "age-rates");
@@ -635,9 +639,15 @@
     });
   }
 
-  /** Size and place the scroll bar thumbs, and hide the bars when not zoomed. */
+  /**
+   * Size and place the scroll bar thumbs, and hide the bars when not zoomed. Also marks the
+   * plot as draggable (grab cursor) while zoomed in.
+   */
   function renderScrollbars() {
-    var barVisibility = isFullView() ? "hidden" : "visible";
+    var isZoomedIn = !isFullView();
+    // The plot itself can be dragged only while zoomed in, so only then does it show a grab cursor
+    hit.classList.toggle("can-pan", isZoomedIn);
+    var barVisibility = isZoomedIn ? "visible" : "hidden";
     xBar.setAttribute("visibility", barVisibility);
     yBar.setAttribute("visibility", barVisibility);
     xThumb.setAttribute("x", plotL + view.x0 / N * plotW);
@@ -665,6 +675,8 @@
   // The latest mouse event over the plot. Set exactly when hoverIdx is set.
   var lastHoverEvent = null;
   var keyIdx = null;
+  // The pointer dragging the plot and where it was last seen, or null when not dragging
+  var panDrag = null;
   var keyFocus = false;
 
   // Writes "total (+new)" for class rpm in quarter i; the "(+new)" part is muted.
@@ -764,6 +776,7 @@
    * @param {MouseEvent} e - A mouse event over the plot.
    */
   function hoverAt(e) {
+    if (panDrag !== null) return; // no tooltip while dragging the plot
     lastHoverEvent = e;
     hoverIdx = quarterAt(toSvgPoint(e).x);
     update(e);
@@ -842,6 +855,51 @@
     setView(view.x0, xSpan(), startView.y0 + failuresMoved, ySpan());
   });
 
+  /* Dragging the plot moves the view with the mouse, like grabbing a map. It only does
+     something while zoomed in: fully zoomed out there's nowhere to move. Each move shifts
+     the current view by that move's distance, so zooming with the wheel mid-drag doesn't
+     make it jump. Only the first pointer drags; a second finger is ignored. */
+  hit.addEventListener("pointerdown", function (e) {
+    var isPrimaryButton = e.button === 0;
+    var isAlreadyDragging = panDrag !== null;
+    if (!isPrimaryButton || isAlreadyDragging || isFullView()) return;
+    // Stops text selection, but also stops the click focusing the chart, so focus it here
+    e.preventDefault();
+    svg.focus({ preventScroll: true });
+    hit.setPointerCapture(e.pointerId);
+    panDrag = { pointerId: e.pointerId, lastPoint: toSvgPoint(e) };
+    hit.classList.add("panning");
+    hoverIdx = null;
+    lastHoverEvent = null;
+    update();
+  });
+  hit.addEventListener("pointermove", function (e) {
+    var isDraggingPointer = panDrag !== null && e.pointerId === panDrag.pointerId;
+    if (!isDraggingPointer) return;
+    var point = toSvgPoint(e);
+    var slotsMoved = (point.x - panDrag.lastPoint.x) / plotW * xSpan();
+    var failuresMoved = (point.y - panDrag.lastPoint.y) / plotH * ySpan();
+    panDrag.lastPoint = point;
+    setView(view.x0 - slotsMoved, xSpan(), view.y0 + failuresMoved, ySpan());
+  });
+
+  /**
+   * Stop dragging the plot, and show the tooltip again if the mouse is still over it.
+   *
+   * @param {PointerEvent} e - The pointer event that ended the drag.
+   */
+  function endPan(e) {
+    var isDraggingPointer = panDrag !== null && e.pointerId === panDrag.pointerId;
+    if (!isDraggingPointer) return;
+    panDrag = null;
+    hit.classList.remove("panning");
+    var isRelease = e.type === "pointerup";
+    var elementUnderPointer = document.elementFromPoint(e.clientX, e.clientY);
+    if (isRelease && elementUnderPointer === hit) hoverAt(e);
+  }
+  hit.addEventListener("pointerup", endPan);
+  hit.addEventListener("pointercancel", endPan);
+
   /* Clicking a scroll bar track centers the view on that spot */
   xTrack.addEventListener("pointerdown", function (e) {
     var centerSlot = (toSvgPoint(e).x - plotL) / plotW * N;
@@ -894,7 +952,7 @@
 
   /* How to zoom, under the chart */
   wrap.insertAdjacentElement("afterend", h("p", "note",
-    "Scroll on the chart to zoom in and out. Drag the scroll bars to move around, or double-click to zoom back out."));
+    "Scroll on the chart to zoom in and out. Drag the chart or the scroll bars to move around, or double-click to zoom back out."));
 
   render();
 
@@ -908,6 +966,15 @@
       "in that interval. A drive’s age is its power-on hours at its first report plus the time since. The expected " +
       "total by a quarter adds up, for every interval, r × drive-years spent in that interval up to that quarter. The " +
       "shaded band is the 95% Poisson range around it, quarter by quarter. Dots outside it mean the model misses there."));
+    if (DATA.model_fit_file) {
+      footer.appendChild(h("p", "", "Model check: the rates were fitted to " + DATA.model_fit_file +
+        " and never saw these drives. They're applied unchanged to this sample's " +
+        "drive-years, so the line is a prediction, not a fit."));
+      var checkNotes = DATA.model_check_notes || [];
+      for (var noteIndex = 0; noteIndex < checkNotes.length; noteIndex++) {
+        footer.appendChild(h("p", "", checkNotes[noteIndex]));
+      }
+    }
   }
   footer.appendChild(h("p", "", "Source: Backblaze Hard Drive Data, sample file " + META.sample_file + "."));
   footer.appendChild(h("p", "", "Generated " + mdy(META.generated) + "."));
