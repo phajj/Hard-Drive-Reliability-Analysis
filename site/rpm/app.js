@@ -639,9 +639,15 @@
     });
   }
 
-  /** Size and place the scroll bar thumbs, and hide the bars when not zoomed. */
+  /**
+   * Size and place the scroll bar thumbs, and hide the bars when not zoomed. Also marks the
+   * plot as draggable (grab cursor) while zoomed in.
+   */
   function renderScrollbars() {
-    var barVisibility = isFullView() ? "hidden" : "visible";
+    var isZoomedIn = !isFullView();
+    // The plot itself can be dragged only while zoomed in, so only then does it show a grab cursor
+    hit.classList.toggle("can-pan", isZoomedIn);
+    var barVisibility = isZoomedIn ? "visible" : "hidden";
     xBar.setAttribute("visibility", barVisibility);
     yBar.setAttribute("visibility", barVisibility);
     xThumb.setAttribute("x", plotL + view.x0 / N * plotW);
@@ -669,6 +675,8 @@
   // The latest mouse event over the plot. Set exactly when hoverIdx is set.
   var lastHoverEvent = null;
   var keyIdx = null;
+  // The pointer dragging the plot and where it was last seen, or null when not dragging
+  var panDrag = null;
   var keyFocus = false;
 
   // Writes "total (+new)" for class rpm in quarter i; the "(+new)" part is muted.
@@ -768,6 +776,7 @@
    * @param {MouseEvent} e - A mouse event over the plot.
    */
   function hoverAt(e) {
+    if (panDrag !== null) return; // no tooltip while dragging the plot
     lastHoverEvent = e;
     hoverIdx = quarterAt(toSvgPoint(e).x);
     update(e);
@@ -846,6 +855,51 @@
     setView(view.x0, xSpan(), startView.y0 + failuresMoved, ySpan());
   });
 
+  /* Dragging the plot moves the view with the mouse, like grabbing a map. It only does
+     something while zoomed in: fully zoomed out there's nowhere to move. Each move shifts
+     the current view by that move's distance, so zooming with the wheel mid-drag doesn't
+     make it jump. Only the first pointer drags; a second finger is ignored. */
+  hit.addEventListener("pointerdown", function (e) {
+    var isPrimaryButton = e.button === 0;
+    var isAlreadyDragging = panDrag !== null;
+    if (!isPrimaryButton || isAlreadyDragging || isFullView()) return;
+    // Stops text selection, but also stops the click focusing the chart, so focus it here
+    e.preventDefault();
+    svg.focus({ preventScroll: true });
+    hit.setPointerCapture(e.pointerId);
+    panDrag = { pointerId: e.pointerId, lastPoint: toSvgPoint(e) };
+    hit.classList.add("panning");
+    hoverIdx = null;
+    lastHoverEvent = null;
+    update();
+  });
+  hit.addEventListener("pointermove", function (e) {
+    var isDraggingPointer = panDrag !== null && e.pointerId === panDrag.pointerId;
+    if (!isDraggingPointer) return;
+    var point = toSvgPoint(e);
+    var slotsMoved = (point.x - panDrag.lastPoint.x) / plotW * xSpan();
+    var failuresMoved = (point.y - panDrag.lastPoint.y) / plotH * ySpan();
+    panDrag.lastPoint = point;
+    setView(view.x0 - slotsMoved, xSpan(), view.y0 + failuresMoved, ySpan());
+  });
+
+  /**
+   * Stop dragging the plot, and show the tooltip again if the mouse is still over it.
+   *
+   * @param {PointerEvent} e - The pointer event that ended the drag.
+   */
+  function endPan(e) {
+    var isDraggingPointer = panDrag !== null && e.pointerId === panDrag.pointerId;
+    if (!isDraggingPointer) return;
+    panDrag = null;
+    hit.classList.remove("panning");
+    var isRelease = e.type === "pointerup";
+    var elementUnderPointer = document.elementFromPoint(e.clientX, e.clientY);
+    if (isRelease && elementUnderPointer === hit) hoverAt(e);
+  }
+  hit.addEventListener("pointerup", endPan);
+  hit.addEventListener("pointercancel", endPan);
+
   /* Clicking a scroll bar track centers the view on that spot */
   xTrack.addEventListener("pointerdown", function (e) {
     var centerSlot = (toSvgPoint(e).x - plotL) / plotW * N;
@@ -898,7 +952,7 @@
 
   /* How to zoom, under the chart */
   wrap.insertAdjacentElement("afterend", h("p", "note",
-    "Scroll on the chart to zoom in and out. Drag the scroll bars to move around, or double-click to zoom back out."));
+    "Scroll on the chart to zoom in and out. Drag the chart or the scroll bars to move around, or double-click to zoom back out."));
 
   render();
 
