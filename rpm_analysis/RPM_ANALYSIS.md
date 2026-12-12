@@ -121,12 +121,15 @@ Also excluded:
 
 ## Sampling design
 
-Two samples are drawn with the same settings, except for era matching:
+Three samples are drawn with the same settings, except for which years drives can be first seen in:
 
 | File | Era matching | Use |
 |---|---|---|
 | `sample.parquet` | **On**: only drives first seen by 2016 | Main sample: all three classes from the same drive generation |
 | `sample_all_eras.parquet` | Off: drives from every year | Comparison: shows how much the era restriction changes things |
+| `sample_2017_on.parquet` | Only drives first seen from 2017 on | Model check: drives the main sample's model never saw (see MODELS.md) |
+
+The since-2017 sample is drawn from `drives_from_iceberg.parquet` (built from Backblaze's hosted copy, not the zips). Only 485 5900 RPM drives (all `ST4000DM000`) were first seen from 2017 on, so that class is far smaller than the other two.
 
 - **3 classes × 5,000 drives = 15,000 drives** per sample, the top of the 1,000–5,000-per-class
   range. Set by `DRIVES_PER_CLASS` at the top of `sample_by_rpm.py`. Every class has more
@@ -218,6 +221,9 @@ python sample_by_rpm.py
 
 # all-era comparison sample -> sample_all_eras.parquet
 python sample_by_rpm.py --all-eras --out sample_all_eras.parquet
+
+# model check sample (drives first seen from 2017 on) -> sample_2017_on.parquet
+python sample_by_rpm.py --drives drives_from_iceberg.parquet --all-eras --earliest-model-year 2017 --out sample_2017_on.parquet
 ```
 
 ## What we can and can't claim

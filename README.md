@@ -70,7 +70,7 @@ npm install
 npm start        # http://localhost:3000
 ```
 
-- `site/rpm/`: spin speed (made by `rpm_analysis/make_website.py`)
+- `site/rpm/`: spin speed, with tabs for the main sample, all eras, and the model check on drives since 2017 (made by `rpm_analysis/make_website.py`)
 - `site/manufacturers/`: spin speed for each maker, plus all three compared (made by `rpm_analysis/make_maker_pages.py`)
 - `site/assets/nav.js`: the topic list, used for the nav bar and homepage cards
 - `/healthz` returns `ok` for uptime checks

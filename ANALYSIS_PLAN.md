@@ -5,6 +5,7 @@
    - Failure rate per class (M1) and cumulative failures per quarter
    - Failure rate by drive age (M1b)
    - Era-matched and all-era samples, and a refit without the bad Seagate model `ST31500541AS`
+   - Model check: the main sample's rates tested on drives first seen from 2017 on (`site/rpm/since_2017.html`). Newer drives failed more than predicted in every class.
 2. **Spin speed within each maker:** the same charts for Seagate, WD and Toshiba on their own (`site/manufacturers/`). The WD page compares 5700 (all HGST) with 7200, and the Seagate page compares 5900 with 7200.
 3. **Seagate vs Western Digital vs Toshiba:** failure rate and cumulative failures per maker, from `maker_random_2000.csv` (`site/manufacturers/compare.html`).
 

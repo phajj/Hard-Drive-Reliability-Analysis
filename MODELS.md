@@ -5,7 +5,7 @@ The math behind the site's charts. The code is in `modeling/reliability.py`.
 | Model | What it gives | On the site |
 |---|---|---|
 | M1 | One failure rate per group | Failure-rate cards |
-| M1b | A failure rate for each age interval | Model line and 95% range on the cumulative failure charts |
+| M1b | A failure rate for each age interval | Model line and 95% range on the cumulative failure charts, and the model check page (drives since 2017) |
 
 Survival models and simulation are [future work](./ANALYSIS_PLAN.md#future-work).
 
@@ -134,6 +134,21 @@ Code: `modeling/refit_without_bad_model.py`. The copies without it are `rpm_anal
 - **Main sample:** the bad model was the whole problem. Without it, M1b fits every quarter.
 - **All eras:** the fit improves but 16 quarters are still too high, all in 2014–2018. In both samples, `ST4000DM000` drives first seen in 2013–2014 failed more than those from 2015–2016. The 2015–2016 drives failed about 2.0–2.5% a year. The gap is bigger in the all-eras sample: its 2013 drives failed 4.5% a year, against 3.75% in the main sample. That is a when-it-was-installed effect, which an age-only model can't capture.
 - 5700 and 7200 RPM don't change: the bad model is only in 5900.
+
+### Model check: drives since 2017
+Every fit above is checked on the same drives it was fitted to. To test it on drives it never saw, we fit the rates $\hat r_j$ to the main sample (drives first seen 2013–2016) and apply them, unchanged, to a new sample of drives first seen from 2017 on. Only $E_{jp}$ comes from the new drives.
+
+Code: `piecewise_fit()` fits the rates, and `piecewise_curve(..., rates=...)` applies them. The new sample is `rpm_analysis/sample_2017_on.parquet`, and the page is `site/rpm/since_2017.html`.
+
+| Class | Drives | Failures | Expected | Quarters outside the 95% range (of 39) |
+|---|---|---|---|---|
+| 5700 RPM | 5,000 | 183 | 139 | 16, all above |
+| 5900 RPM | 485 | 60 | 34 | 39, all above |
+| 7200 RPM | 5,000 | 281 | 232 | 16, all above |
+
+- Every class failed more than the older drives' rates predict: about 30% more for 5700, 20% more for 7200 and 80% more for 5900.
+- 5900 has only 485 drives, all `ST4000DM000`, so it's the weakest check. Its rates also include `ST31500541AS`, which has no drives after 2016.
+- So an age-only model fitted to one era doesn't carry over to drives installed later.
 
 ### Assumptions
 - The rate depends only on age.
