@@ -5,9 +5,6 @@ Ages are in years of power-on time (power-on hours / 8760).
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
-from lifelines import KaplanMeierFitter
-from lifelines.statistics import logrank_test
-from scipy.optimize import minimize
 from scipy.stats import chi2
 
 HOURS_PER_YEAR = 8760
