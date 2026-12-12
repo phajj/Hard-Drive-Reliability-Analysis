@@ -235,4 +235,3 @@ python sample_by_rpm.py --all-eras --out sample_all_eras.parquet
 - Results adjusted for manufacturer, next to the unadjusted ones.
 - A rerun with `ST3000DM001` included, to see how much it moves the 7200 class.
 - 5400 RPM, once there's more than one model with 1,000+ drives.
-- Install-year effects: `ST4000DM000` drives first seen in 2013–2014 failed more than later ones (see MODELS.md).
