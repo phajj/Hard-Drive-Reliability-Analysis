@@ -46,15 +46,12 @@ querying Backblaze's hosted copy, so it needs no access keys.
 ### Step 2 notes
 - Each zip is extracted to `work/`, summarized, and the CSVs are deleted, so you only need
   enough free disk space for one unzipped quarter at a time (a few GB).
-- You can re-run it whenever you like. Zips already summarized are skipped, so you can stop it, download more, and continue.
+- Zips already summarized are skipped, so you can stop it and pick up later.
 - Add `--delete-zips` to delete each zip once it has been summarized successfully.
 
 ### Step 5 notes
-- The `rpm_hint` column is only a starting point. Verify every model from its spec sheet.
-- Leave `rpm` blank for SSDs and anything you want to exclude.
-- `list_models.py` refuses to overwrite your labeled file unless you pass `--force`.
-- HGST/Hitachi "5C" CoolSpin drives are 5700 RPM even though many listings say 5400. The
-  drives report 5700 themselves.
+- `rpm` is blank for SSDs and excluded models. `rpm_source` says where each value came from.
+- `list_models.py` won't overwrite the labeled file unless you pass `--force`.
 
 ### Step 6 options
 - **Sample size** is set by `DRIVES_PER_CLASS` at the top of `sample_by_rpm.py` (default 5,000
@@ -66,11 +63,9 @@ querying Backblaze's hosted copy, so it needs no access keys.
   run, or pass `--all-eras` to turn it off.
 - `--exclude-models A B ...`: models to drop (default: `ST3000DM001` and `"WDC WD30EFRX"`).
   Passing the flag replaces the defaults; pass it with no values to exclude nothing.
-- `--out FILE`: write the sample somewhere other than `sample.parquet` (useful for sensitivity runs)
-- `--max-model-share 1.0` (default, no cap): models are sampled in proportion to their share of
-  the class, so the sample's model mix matches the full dataset. A value below 1.0 caps any one
-  model's share, which moves the mix away from the population. The script prints the population
-  vs. sample model mix so you can confirm they match.
+- `--out FILE`: write the sample somewhere other than `sample.parquet`
+- `--max-model-share 1.0` (default, no cap): each model's share of the sample matches its share
+  of the class. The script prints both mixes so you can check.
 - `--seed 42`: the same seed and the same data always give the same sample.
 - The script also prints failures per class, the **minimum detectable hazard ratio**, and an
   **era check** (when each class's drives were first seen, and their median capacity).
@@ -88,10 +83,6 @@ querying Backblaze's hosted copy, so it needs no access keys.
 - The pages reuse `site/rpm/app.js` and `style.css`, so changes there show up on both topics.
 - Toshiba only has 7200 RPM drives, so its page has one class.
 - `python make_maker_pages.py compare` builds `compare.html`: the same chart with one series per maker, all speeds together. It reads `data/samples/maker_random_2000.csv` (2,000 drives per maker, from `scripts/build_samples.py`), not the all-eras sample, so run that first. Its colors are in `site/manufacturers/makers.css`.
-
-## Interpreting the results
-See [RPM_ANALYSIS.md](RPM_ANALYSIS.md) for what each output means, the confounding problems
-in this dataset, and which claims the results can support.
 
 ## Testing
 `python smoke_test.py` builds synthetic Backblaze-style zips with a known 2× RPM effect, runs the

@@ -1,8 +1,8 @@
 # Data Sources
 
-## Primary Source: Backblaze Drive Stats
+## Backblaze Drive Stats
 
-This is currently the project's only data source.
+The project's only data source.
 
 | Field | Details |
 |---|---|
@@ -27,7 +27,7 @@ This is currently the project's only data source.
 ### Modeling notes
 
 - A drive's lifetime runs from its first to its last day in the data, and `failure = 1` on its last day means it failed. Drives that disappear without a failure, or are still running at the end, count as censored.
-- Drives already running when the data starts in April 2013 are left-truncated: their early life wasn't observed. Survival fitting needs to account for this.
+- Drives already running when the data starts in April 2013 are left-truncated: their early life wasn't observed. Our failure-rate model (M1b) only counts each drive's time from its first report on (delayed entry).
 - SMART attribute 9 (`smart_9_raw`, power-on hours) gives a drive's real age, including drives installed before the data starts. **We use power-on hours as our measure of drive life**, not days in the data. Some models report it in odd units or with junk values, so the samples flag drives where it doesn't match the calendar (`poh_suspect`).
 - **Do failed drives drop out?** Mostly yes. We checked every drive with a `failure = 1` row (`scripts/check_failed_rows.py`). Out of 34,728 failed drives, 33,508 (96.5%) never show up again after their failure day. 1,220 do, usually the next day (median 1 day later), and some keep going for years, probably because the drive was put back in service. 67 drives have more than one failure row. Our samples cut each drive off at its first failure.
 - Model names sometimes have extra spaces (`WDC  WUH721414ALE6L4` vs `WDC WUH721414ALE6L4`), so `scripts/connect.py` cleans them up.
