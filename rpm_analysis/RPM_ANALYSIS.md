@@ -6,8 +6,7 @@
 failure hazard to rise from 5700 → 5900 → 7200 RPM, and the hazard to climb faster with age
 at higher speeds.
 
-For how to install and run the pipeline, see [README.md](README.md). This document covers the
-analysis itself.
+How to run the pipeline is in [README.md](README.md).
 
 ## Data
 
@@ -44,9 +43,9 @@ excluded models removed):
 | 5900 | 224,244 | 2.76% |
 | 7200 | 1,656,429 | 1.40% |
 
-These raw rates do **not** rise with speed. 5900 is highest. They aren't evidence either way yet,
-because they don't account for drive age, manufacturer or era. The 5900 class is almost all one
-Seagate model (ST4000DM000). Accounting for those is a job for the modeling stage.
+These raw rates do **not** rise with speed. 5900 is highest. They don't account for drive age,
+manufacturer or era, and the 5900 class is almost all one Seagate model (ST4000DM000). The
+sampling below and the models in [MODELS.md](../MODELS.md) deal with age and era.
 
 ### Models in the slower classes
 
@@ -107,8 +106,8 @@ arrived after 2016. In practice the era-matched 7200 class is four models.
 > annualized failure rate of **28.27%** (1,708 failures over 6,042 drive-years among 4,707
 > drives, 2013–2015), roughly 20× the rest of the 7200 class. It reflects a problem with that
 > specific model, not spin speed. Including it would make 7200 RPM look worse no matter what
-> speed actually does. `sample_by_rpm.py` excludes it by default (`--exclude-models`). As a
-> sensitivity check, you can re-run with it included and report how much the results change.
+> speed actually does. `sample_by_rpm.py` excludes it by default (`--exclude-models`). A rerun
+> with it included is [future work](#future-work).
 
 > **5400 RPM is not analyzed.** After verification, WDC WD30EFRX (1,335 drives, 174 failures,
 > 3,484 drive-years, 4.99% AFR) is the only 5400 RPM model with 1,000+ drives. A class made of
@@ -196,8 +195,8 @@ Consequences:
 - **Adjusting for manufacturer can mislead.** With only a handful of models, the adjustment relies on
   a few cross-class models and can even reverse the sign. In a synthetic test, where the true
   effect of the faster class was 1.5×, the unadjusted estimate was 1.30× and the
-  manufacturer-adjusted estimate was 0.82×. Report unadjusted and adjusted results side by side,
-  and don't trust either alone.
+  manufacturer-adjusted estimate was 0.82×. We only report unadjusted results so far. An
+  adjusted model is [future work](#future-work), and should be shown next to the unadjusted one.
 - **Confidence intervals are too narrow.** Speed is a property of the model, so the real number of
   independent units is the number of models (effectively 10 in the main sample: 4 + 2 + 4), not
   the number of drives.
@@ -219,20 +218,21 @@ python sample_by_rpm.py
 
 # all-era comparison sample -> sample_all_eras.parquet
 python sample_by_rpm.py --all-eras --out sample_all_eras.parquet
-
-# alternative: cap any one model at 50% of its class (changes the model mix)
-python sample_by_rpm.py --max-model-share 0.5 --out sample_capped.parquet
-
-# alternative: ST3000DM001 included
-python sample_by_rpm.py --exclude-models "WDC WD30EFRX" --out sample_with_outlier.parquet
 ```
 
 ## What we can and can't claim
 
 - This is **observational** data, so results show **association**, not causation.
-- A supported hypothesis would look like this: hazard ratios above 1 that increase from 5900 to 7200, a
-  per-1000-RPM trend above 1, larger Weibull `rho` at higher speed, and the same direction
-  within HGST and within Seagate.
+- A supported hypothesis would look like this: failure rates that rise with speed, at every age,
+  and the same direction within HGST and within Seagate.
 - A null result is still a result if the confidence intervals are narrow enough to rule out
   large effects (e.g. "7200 RPM drives are no more than 1.3× as likely to fail").
 - Results apply to drives running in Backblaze's datacenters. Home or laptop use may differ.
+
+## Future work
+- Survival models: rate ratios between classes, Kaplan-Meier curves with log-rank tests, and Weibull fits.
+- A per-1000-RPM trend.
+- Results adjusted for manufacturer, next to the unadjusted ones.
+- A rerun with `ST3000DM001` included, to see how much it moves the 7200 class.
+- 5400 RPM, once there's more than one model with 1,000+ drives.
+- Install-year effects: `ST4000DM000` drives first seen in 2013–2014 failed more than later ones (see MODELS.md).

@@ -1,12 +1,9 @@
 """Build the sample data sets in data/samples/.
 
-- failed_1000.csv           1000 random drives that failed (any type)
-- hdd_random_1000.csv       1000 random data HDDs, failed or not
 - model_totals.csv          drives, failures and drive-days for every model
-- maker_failed_2000.csv     2000 failed data HDDs from each of Seagate, WD and Toshiba
-- maker_random_2000.csv     2000 data HDDs from each maker, failed or not
+- maker_random_2000.csv     2000 data HDDs from each of Seagate, WD and Toshiba, failed or not
 
-The maker_* files take the same number of drives from each maker (stratified sampling
+The maker file takes the same number of drives from each maker (stratified sampling
 with equal allocation), so the three can be compared fairly. See ANALYSIS_PLAN.md.
 
 Run drive_types.py first (this reads data/drive_models.csv).
@@ -16,7 +13,6 @@ Change SEED to get a different sample.
 from connect import DATA, connect
 
 SEED = "42"
-N = 1000
 N_PER_MAKER = 2000
 MAKERS = "'Seagate', 'Western Digital', 'Toshiba'"
 OUT = DATA / "samples"
@@ -59,37 +55,16 @@ def main():
         ORDER BY drives DESC, model
     """).df()
 
-    # Pick the samples. Only drives with at least one power-on hours reading.
-    def pick(name, where):
-        con.sql(f"""
-            CREATE TABLE pick_{name} AS
-            SELECT serial_number, model, drive_type, role, fail_date
-            FROM per_drive_t
-            WHERE poh_rows > 0 AND {where}
-            ORDER BY md5(serial_number || '-{SEED}')
-            LIMIT {N}
-        """)
-
-    # Same idea, but N_PER_MAKER drives from each of the big three
-    def pick_by_maker(name, where):
-        con.sql(f"""
-            CREATE TABLE pick_{name} AS
-            SELECT serial_number, model, drive_type, role, fail_date
-            FROM per_drive_t
-            WHERE poh_rows > 0 AND drive_type = 'HDD' AND role = 'data'
-              AND manufacturer IN ({MAKERS}) AND {where}
-            QUALIFY row_number() OVER (PARTITION BY manufacturer
-                                       ORDER BY md5(serial_number || '-{SEED}')) <= {N_PER_MAKER}
-        """)
-
-    pick("failed", "failed = 1")
-    pick("hdd", "drive_type = 'HDD' AND role = 'data'")
-    pick_by_maker("maker_failed", "failed = 1")
-    pick_by_maker("maker_random", "true")
-    con.sql("""
+    # Pick N_PER_MAKER data HDDs from each of the big three, failed or not.
+    # Only drives with at least one power-on hours reading.
+    con.sql(f"""
         CREATE TABLE picks AS
-        SELECT * FROM pick_failed UNION SELECT * FROM pick_hdd
-        UNION SELECT * FROM pick_maker_failed UNION SELECT * FROM pick_maker_random
+        SELECT serial_number, model, drive_type, role, fail_date
+        FROM per_drive_t
+        WHERE poh_rows > 0 AND drive_type = 'HDD' AND role = 'data'
+          AND manufacturer IN ({MAKERS})
+        QUALIFY row_number() OVER (PARTITION BY manufacturer
+                                   ORDER BY md5(serial_number || '-{SEED}')) <= {N_PER_MAKER}
     """)
 
     # Pass 2: details for just the picked drives, up to their first failure
@@ -135,25 +110,16 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     totals.to_csv(OUT / "model_totals.csv", index=False)
-    samples = [
-        ("failed", "failed_1000.csv"),
-        ("hdd", "hdd_random_1000.csv"),
-        ("maker_failed", f"maker_failed_{N_PER_MAKER}.csv"),
-        ("maker_random", f"maker_random_{N_PER_MAKER}.csv"),
-    ]
-    for name, file in samples:
-        # The old samples keep their old columns; only the maker_* files get manufacturer
-        drop = "poh_ratio" if name.startswith("maker_") else "poh_ratio, manufacturer"
-        df = con.sql(f"""
-            SELECT s.* EXCLUDE ({drop}), round(s.poh_ratio, 3) AS poh_ratio
-            FROM sample_rows s JOIN pick_{name} USING (serial_number)
-            ORDER BY serial_number
-        """).df()
-        df.to_csv(OUT / file, index=False)
-        print(f"{file}: {len(df)} drives, {int(df.failed.sum())} failed, "
-              f"{int(df.poh_suspect.sum())} with suspect power-on hours")
-        if name.startswith("maker_"):
-            print("   ", df.manufacturer.value_counts().to_dict())
+    file = f"maker_random_{N_PER_MAKER}.csv"
+    df = con.sql("""
+        SELECT * EXCLUDE (poh_ratio), round(poh_ratio, 3) AS poh_ratio
+        FROM sample_rows
+        ORDER BY serial_number
+    """).df()
+    df.to_csv(OUT / file, index=False)
+    print(f"{file}: {len(df)} drives, {int(df.failed.sum())} failed, "
+          f"{int(df.poh_suspect.sum())} with suspect power-on hours")
+    print("   ", df.manufacturer.value_counts().to_dict())
     print(f"model_totals.csv: {len(totals)} models")
 
 

@@ -13,17 +13,10 @@
       status: "live"
     },
     {
-      id: "models",
-      title: "Model vs model",
-      href: "/models/",
-      blurb: "Power-on hours at failure and failures per drive-year for each HDD model and capacity, run for each manufacturer.",
-      status: "soon"
-    },
-    {
       id: "manufacturers",
       title: "Seagate vs Western Digital vs Toshiba",
       href: "/manufacturers/",
-      blurb: "The spin speed page for each of the three big manufacturers: failure rate per RPM class and failures over time.",
+      blurb: "The spin speed page for each of the three big manufacturers, plus failure rates and failures over time for all three side by side.",
       status: "live"
     }
   ];
