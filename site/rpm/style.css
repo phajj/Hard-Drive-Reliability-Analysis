@@ -173,6 +173,9 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
 .dot.rpm-5900 { fill: var(--s-5900); }
 .dot.rpm-7200 { fill: var(--s-7200); }
 .hit { fill: transparent; stroke: none; }
+/* Zoomed in, the plot can be dragged to move around (app.js) */
+.hit.can-pan { cursor: grab; touch-action: none; }
+.hit.panning { cursor: grabbing; }
 /* Zoom scroll bars. The transparent stroke widens the grab area past the thin bar. */
 #chart-svg { user-select: none; -webkit-user-select: none; }
 .scroll-track { fill: var(--grid); stroke: transparent; stroke-width: 8; cursor: pointer; }
