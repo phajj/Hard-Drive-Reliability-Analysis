@@ -1,6 +1,13 @@
 # Models
 
-The math models we use. The code is in `modeling/reliability.py`.
+The math behind the site's charts. The code is in `modeling/reliability.py`.
+
+| Model | What it gives | On the site |
+|---|---|---|
+| M1 | One failure rate per group | Failure-rate cards |
+| M1b | A failure rate for each age interval | Model line and 95% range on the cumulative failure charts |
+
+Survival models and simulation are [future work](./ANALYSIS_PLAN.md#future-work).
 
 - **Drive-year:** one drive running for one year.
 - **Failure rate:** failures per drive-year, written as a percent (AFR, annualized failure rate).
