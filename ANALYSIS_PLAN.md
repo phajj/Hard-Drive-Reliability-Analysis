@@ -1,52 +1,63 @@
-# Analysis Plan
+# Analysis
 
-## The samples
-All in `data/samples/`, built by `scripts/build_samples.py`. Drives are picked at random but with a fixed seed, so rerunning gives the same drives.
+## What we compared
+1. **Spin speed (RPM) vs failure rate:** 5700 vs 5900 vs 7200 RPM. See [RPM_ANALYSIS.md](./rpm_analysis/RPM_ANALYSIS.md) for the data and [MODELS.md](./MODELS.md) for the math.
+   - Failure rate per class (M1) and cumulative failures per quarter
+   - Failure rate by drive age (M1b)
+   - Era-matched and all-era samples, and a refit without the bad Seagate model `ST31500541AS`
+2. **Spin speed within each maker:** the same charts for Seagate, WD and Toshiba on their own (`site/manufacturers/`). The WD page compares 5700 (all HGST) with 7200, and the Seagate page compares 5900 with 7200.
+3. **Seagate vs Western Digital vs Toshiba:** failure rate and cumulative failures per maker, from `maker_random_2000.csv` (`site/manufacturers/compare.html`).
 
-| File | What's in it |
-|---|---|
-| `failed_1000.csv` | 1000 random drives that failed. Our main sample. |
-| `hdd_random_1000.csv` | 1000 random data HDDs (the ones that store customer data), failed or not |
-| `model_totals.csv` | Every model: number of drives, failures, drive-days and drive-hours. Used for failure rates. |
-| `maker_failed_2000.csv` | 2000 failed data HDDs from each maker (Seagate, WD, Toshiba). For comparing makers. |
-| `maker_random_2000.csv` | 2000 data HDDs from each maker, failed or not. For survival curves by maker. |
-| `by_maker/<maker>_<sample>.csv` | The three files above split by maker (`seagate`, `wd`, `toshiba`), HDDs only, with a `manufacturer` column. Made by `scripts/split_by_maker.py`. |
+## Samples
+In `data/samples/`, built by `scripts/build_samples.py` with a fixed seed. The spin speed samples are in `rpm_analysis/` (see RPM_ANALYSIS.md).
 
-We only analyze HDDs. `failed_1000.csv` can include a few SSDs, so filter to `drive_type = HDD`.
+| File | What's in it | Used for |
+|---|---|---|
+| `maker_random_2000.csv` | 2000 data HDDs from each maker, failed or not | Comparing makers |
+| `model_totals.csv` | Every model: drives, failures, drive-days and drive-hours | The failure rate quoted for `ST31500541AS` on the site |
 
-The 1000 failed drives only tell us how long drives lasted *when* they failed. To compare how *often* models fail we also need the drives that didn't fail, which is what `model_totals.csv` is for.
+### Same number of drives per maker
+A plain random sample follows Backblaze's fleet: about 63% Seagate, 21% WD and 15% Toshiba among failed drives. That makes Toshiba the noisiest group. So `maker_random_2000.csv` takes 2000 drives from each maker. This is **stratified sampling with equal allocation**. Within each maker the pick is random, so each maker's model mix matches the real data.
 
-### Why each maker gets the same number of drives
-When we went to compare the three makers, the old samples didn't hold up. The 1000 failed drives were picked from everything, so they follow Backblaze's fleet: 630 Seagate, 211 WD and only 154 Toshiba. Anything we say about Toshiba from 154 drives is shaky next to Seagate's 630.
+- Each maker's failure rate comes from its own 2000 drives.
+- Don't pool the three makers into one "all drives" number. If you need one, weight each maker by its share of drives.
+- 2000 is set by `N_PER_MAKER` in `build_samples.py`.
 
-We had two options:
-- **Same percentage from each maker** (say 10% of each). The sample still looks like the fleet, so Toshiba is still the smallest and noisiest group. This is the better choice if you want one number for all drives together.
-- **Same number from each maker** (2000 each). Every maker's results are about equally reliable, so a gap between them is easier to trust. This is the better choice when the point is comparing the groups, which is what we're doing.
+### Columns
+- `serial_number`, `model`, `drive_type`, `role`, `manufacturer`, `capacity_bytes`, `datacenter`
+- `first_date`, `last_date`: first and last day the drive shows up (for failed drives, the day it failed)
+- `days_observed`: number of daily reports
+- `failed`: 1 if it failed, 0 if it was still running or was removed for another reason
+- `poh_first`, `poh_last`: power-on hours at the first and last report. `poh_last` is drive life.
+- `poh_ratio`: power-on hours gained / calendar hours over the same stretch. Should be close to 1.
+- `poh_suspect`: true if power-on hours look wrong (ratio far from 1, zero, or over 15 years)
 
-We went with the same number. The proper name is **stratified sampling with equal allocation**. Each maker is a stratum (a group sampled on its own), and each gets the same n. The 10% version is called proportional allocation. Inside each maker the pick is still random, so each maker's mix of models stays the same as in the real data.
+## Future work
 
-Two things to keep in mind:
-- Don't pool the maker files and report one "all drives" number. Seagate is underweighted and Toshiba is overweighted. If you need one, weight each maker by its share of drives.
-- Failure rates (failures per drive-year) don't come from these samples. They come from `model_totals.csv`, which counts every drive.
+### Model vs model, per maker
+Power-on hours at failure by model and capacity, and failures per drive-year by model, run for Seagate, WD and Toshiba separately.
+- Removed: `scripts/split_by_maker.py`, and the `failed_1000.csv` and `hdd_random_1000.csv` samples (picks in the old `scripts/build_samples.py`).
+- `model_totals.csv` already has drives, failures and drive-days per model.
+- For reference, HDD drive-days by maker: Seagate 48%, WD 30% (12% WDC, 16% HGST, 2% Hitachi), Toshiba 21%.
 
-2000 is the cap we picked because Toshiba only has about 5,600 failed HDDs in total. It's one setting (`N_PER_MAKER`) in `build_samples.py`.
+### More maker comparisons
+- Power-on hours at failure per maker. Removed: `maker_failed_2000.csv`, 2000 failed data HDDs per maker.
+- Survival curves per maker instead of plain rates.
+- Drives of similar age and capacity, so a maker gap isn't really an era gap.
 
-### Columns in the sample files
-- `serial_number`, `model`, `drive_type` (HDD or SSD), `role` (boot or data), `capacity_bytes`, `datacenter`
-- `manufacturer`: only in the `maker_*` files
-- `first_date`, `last_date`: first and last day the drive shows up (for failed drives, `last_date` is the day it failed)
-- `days_observed`: number of daily reports for the drive
-- `failed`: 1 if it failed, 0 if it was still running or was taken out for another reason
-- `poh_first`, `poh_last`: power-on hours at the first and last report. **`poh_last` is our measure of drive life.**
-- `poh_ratio`: power-on hours gained / hours on the calendar over the same stretch. Should be close to 1.
-- `poh_suspect`: true if the power-on hours look off (ratio far from 1, zero, or over 15 years). Check these before using them.
+### Survival models
+Rate ratios between groups, Kaplan-Meier curves with log-rank tests, and Weibull fits (shape and B10 life).
+- Removed: `modeling/rpm_models.py`, its results (`data/models/rpm_*.csv`), and the matching functions and tests in `modeling/reliability.py` and `test_reliability.py`.
+- That first pass found that 7200 RPM fails 3.4× as often as 5700 within HGST but 0.62× as often as 5900 within Seagate. It was never checked, so don't quote it as a result.
+- Things to fix first: some Weibull fits didn't report convergence, and median lives came out far past the oldest drive (14.5 years).
+- The removed `intervals()` also fixed a power-on-hours counter that rolls over at 65,536 on some Seagate models. The site's charts don't use it.
 
-## What we look at first
-1. **HDD model vs HDD model.** Power-on hours at failure by model, maker and capacity (from `failed_1000.csv`), and failures per drive-year by model (from `model_totals.csv`). This is the biggest and cleanest part of the data, so it's the place to start.
-   - Run every model on Seagate, Western Digital and Toshiba separately, then compare the three. The `manufacturer` column in `data/drive_models.csv` says which is which (join on `model`). HGST and Hitachi count as WD; other makers are left out.
-   - HDD drive-days by maker: Seagate 48%, Western Digital 30% (12% WDC + 16% HGST + 2% Hitachi), Toshiba 21%.
-2. **Spin speed (RPM).** RPM isn't in the data. We'll make `data/model_specs.csv` by hand from spec sheets for the models that show up, then check whether RPM lines up with failure rate.
-3. **Seagate vs Western Digital vs Toshiba.** Put the per-manufacturer results from step 1 side by side. Use the `maker_*` samples, which have the same number of drives per maker (see above).
-   - Compare power-on hours at failure and failures per drive-year for each maker.
-   - Since most drives haven't failed, compare survival curves rather than plain averages.
-   - Makers bought different models in different years, so compare drives of similar age and capacity where we can. Otherwise a maker difference may really be an era difference.
+### Storage array simulation
+Use a fitted Weibull model to estimate data-loss risk for mirrors and RAIDZ over 5–10 years.
+- Removed: `cond_fail_prob()` and `simulate_failure_ages()` in `reliability.py` (chance of failing soon, and simulated failure ages). They were only checked on fake drives.
+
+### More spin speed checks
+A per-1000-RPM trend, results adjusted for manufacturer, a rerun with `ST3000DM001` included, and 5400 RPM (only one model has 1,000+ drives). See RPM_ANALYSIS.md.
+
+### SSD vs HDD
+Only about 4,000 SSDs (26 models, from Q4 2018 on) against ~540k HDDs, so they'd need their own sample.
