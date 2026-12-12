@@ -11,3 +11,6 @@ drives.parquet
 
 # Logs
 *.log
+
+# Drive table built from the hosted Iceberg copy (drive_table_from_iceberg.py)
+drives_from_iceberg.parquet
