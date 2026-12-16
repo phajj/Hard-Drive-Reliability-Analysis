@@ -50,5 +50,6 @@ Keep it simple. Write it the way someone on the team would explain it to a class
 - `rpm_analysis/` - spin speed pipeline: download, RPM samples, website pages
 - `modeling/` - failure-rate math (`reliability.py`), the refit without the bad model (`refit_without_bad_model.py`) and math checks (`test_reliability.py`)
 - `site/` - the results website: homepage, shared nav (`site/assets/nav.js`), one folder per topic
+- `paper/paper.tex` - the project paper (LaTeX)
 - `server.js` - Express app that serves `site/` (`npm start`)
 - Access keys go in `.env` (copy `.env.example`). Never commit `.env`.

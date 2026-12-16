@@ -10,7 +10,7 @@ We build a lifetime record for each drive, fit failure-rate models, and compare:
 - spin speed (5700 vs 5900 vs 7200 RPM), overall and within each manufacturer
 - Seagate vs Western Digital vs Toshiba
 
-Results are on the website (`site/`). Future work is in [ANALYSIS_PLAN](./ANALYSIS_PLAN.md#future-work).
+Results are on the website (`site/`) and in the paper (`paper/paper.tex`). Future work is in [ANALYSIS_PLAN](./ANALYSIS_PLAN.md#future-work).
 
 ## Tech stack
 | Tool | What we use it for |
@@ -25,6 +25,7 @@ Results are on the website (`site/`). Future work is in [ANALYSIS_PLAN](./ANALYS
 | Apache Iceberg on Backblaze B2 | Backblaze's hosted copy of the data that DuckDB reads from |
 | Node.js 20+ + Express | Serving the results website (`server.js`) |
 | HTML, CSS, JavaScript (SVG charts) | The website pages and charts, no front-end framework |
+| LaTeX | The paper |
 | Git + GitHub | Version control |
 | Claude Code | AI coding assistant, used to help write the scripts and docs |
 
