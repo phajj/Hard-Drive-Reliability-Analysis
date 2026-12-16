@@ -1,0 +1,606 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}  % [H]: keep each screenshot right where it is in the text
+\usepackage{hyperref}
+
+\makeatletter
+\newcommand{\course}[1]{\g@addto@macro\@title{\\[0.5em]\large #1}}
+\makeatother
+
+% \screenshot{file}{caption}{label}: a figure from figures/<file>. Until the file exists,
+% it shows a placeholder box with the file name, so the paper still builds.
+\newcommand{\screenshot}[3]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{figures/#1}%
+      {\includegraphics[width=\linewidth]{figures/#1}}%
+      {\fbox{\parbox[c][4cm][c]{0.9\linewidth}{\centering Screenshot goes here:\\ \texttt{figures/#1}}}}
+    \caption{#2}
+    \label{#3}
+  \end{figure}}
+
+\title{\textbf{Hard Drive Reliability Analysis}}
+\course{MTH4800: Modeling and Simulation (Directed Study)}
+\author{Peter Hajj and Jackson Higgins}
+\date{Fall 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We studied the failure patterns of hard drives, using the daily reports on 500,000+ drives 
+from 2013 to 2026 of the cloud storage company, Backblaze. We asked two main questions: do faster-spinning drives fail more often, and
+does the manufacturer matter? We measured each drive's age by its power-on hours and compared
+annualized failure rates for 5700, 5900 and 7200 RPM drives, and for Seagate, Western Digital
+and Toshiba (the three major manufacturers). To model how failure rates change with age, we started 
+with a constant-rate Poisson model. However, that was not accurate because the failure rates vary 
+with age. A model with a separate rate for each year of age fit much better. We found no consistent
+spin speed effect. 
+
+
+In our main sample, 5900 RPM drives failed most often (2.74\% a year), followed by 7200 RPM (1.48\%) 
+and 5700 RPM (0.46\%). Within Western Digital, 7200 RPM drives failed more often than 5700 RPM drives, 
+but within Seagate, 7200 RPM drives failed less often than 5900 RPM drives. Spin speed is closely 
+tied to the manufacturer and the model, so we cannot separate its effect. 
+
+Among 2,000 drives from each manufacturer, Seagate failed most often (1.93\% a year), with Western 
+Digital (1.07\%) and Toshiba (0.96\%) coming in second and third respectively, but the makers' drives
+come from different years. Finally, failure rates fitted to drives installed in 2013-2016
+under-predicted failures for drives installed from 2017 on by 20--80\%, so a model fitted to one
+era of drives does not carry over to later ones.
+\end{abstract}
+
+% ---------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+Every hard drive eventually fails, and when an un-backed up drive fails, its data can be lost. Knowing how often drives fail, and what makes some fail sooner, helps anyone running a lot
+of drives decide what to buy, when to replace drives, and how much backup to keep. Backblaze, a
+cloud storage company, has published a daily report on every drive in its data centers since
+2013. We used these reports to look at two things a buyer can see before choosing a drive: how
+fast it spins and who made it.
+
+We asked three questions:
+\begin{enumerate}
+  \item \textbf{Do faster-spinning drives fail more often?} We compared drives that spin at 5700,
+    5900 and 7200 RPM (revolutions per minute). Our hypothesis was that faster drives wear out
+    sooner, so the failure rate would rise proportionally to its RPM speed.
+  \item \textbf{Does the manufacturer matter?} We compared the three major makers: Seagate,
+    Western Digital (WD) and Toshiba.
+  \item \textbf{How does a drive's failure rate change as it ages, and can a simple model
+    describe it?} We also checked whether a model fitted to older drives can predict failures
+    for newer ones.
+\end{enumerate}
+
+% ---------------------------------------------------------------
+\section{Data}
+\label{sec:data}
+
+\subsection{Backblaze Drive Stats}
+
+Backblaze is a cloud storage company that runs hundreds of thousands of hard drives. Every day
+since April 2013, it has published a report on every drive in its data centers. We used the
+reports from April 10, 2013 to September 30, 2026.
+
+Each daily report is a CSV file with one row per drive that was running that day. The columns we
+used are:
+\begin{itemize}
+  \item \texttt{date}: the day of the report
+  \item \texttt{serial\_number}: a unique ID for each drive
+  \item \texttt{model}: the drive's model number
+  \item \texttt{capacity\_bytes}: how much the drive holds
+  \item \texttt{failure}: 1 if the drive failed that day, 0 if not
+  \item \texttt{smart\_9\_raw}: the drive's power-on hours (Section~\ref{sec:drive-life}).
+\end{itemize}
+Over the whole period, the data covers 530,430 drives and 34,719 failures. The data is free to
+use with citation and is available on Backblaze's
+\href{https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data}{Hard Drive Test
+Data} page. Our code is in our
+\href{https://github.com/phajj/Hard-Drive-Reliability-Analysis}{GitHub repository}.
+
+The full dataset is about 35 GB zipped and 260 GB unzipped. We used Python and DuckDB to reduce it
+to one row per drive (its first and last day, its first and last power-on hours, and whether it
+failed), either from the downloaded zip files or by querying Backblaze's hosted copy with SQL.
+
+\subsection{Labeling Drives}
+
+The data has no columns for drive type, manufacturer or spin speed. We worked out all three from
+the model number.
+
+\textbf{SSDs.} The data includes about 4,000 solid-state drives (SSDs) from late 2018 on, next to about 540,000
+hard drives. We only studied hard drives. We found the SSDs by their model names (for example,
+Crucial models start with \texttt{CT}). As a check, hard drives report SMART attributes 3 and 10
+(spin-up time and spin retries) and SSDs do not, since they have no spinning parts.
+
+\textbf{Manufacturer.} The start of the model number tells us who made the drive:
+\begin{itemize}
+  \item \texttt{ST\ldots} is Seagate
+  \item \texttt{TOSHIBA\ldots} is Toshiba
+  \item \texttt{WDC\ldots}, \texttt{HGST\ldots} and \texttt{Hitachi\ldots} are Western Digital.
+    (WD bought Hitachi's hard drive business (HGST) in 2012)
+\end{itemize}
+
+\textbf{Boot vs data drives.} Backblaze uses small drives to boot its servers and large drives to store customer data. We
+labeled hard drives under 1 TB and 2.5-inch laptop models as boot drives and everything else as
+data drives. Boot drives are used differently, so we only studied data drives.
+
+\textbf{Spin speed (RPM).} The data does not say how fast each drive spins. We used Claude Code to build a lookup table that gives the
+spin speed in RPM for every hard drive model with at least 1,000
+drives. Most speeds came from the maker's spec sheets. Two cases needed extra care:
+\begin{itemize}
+  \item HGST's ``CoolSpin'' drives are often listed as 5400 RPM, but the drives themselves
+    report 5700 RPM. So we used 5700.
+  \item Seagate's \texttt{ST6000DX000} is sometimes listed as 5900 RPM, but the drive reports
+    7200 RPM. So we used 7200.
+\end{itemize}
+This gave three speed classes: 5700 RPM (4 models), 5900 RPM (2 models) and 7200 RPM (32
+models).
+
+\subsection{Measuring Drive Life}
+\label{sec:drive-life}
+
+Many drives were already running when the data starts in 2013, so the number of days a drive
+appears in the data is not its real age. Instead, we used SMART attribute 9, which counts the
+hours a drive has been powered on over its whole life. Dividing by 8,760 (the hours in a year)
+gives the drive's age in years.
+
+Some drives report power-on hours that do not make sense, for example zero, more than 15 years,
+or a count that grows much faster or slower than the calendar. We flagged these drives, and left
+out the 469 drives (under 0.1\%) with no usable power-on hours.
+
+\subsection{Failed Drives in Later Reports}
+
+A drive is marked as failed by \texttt{failure = 1} on its last day. We checked whether failed
+drives really leave the data afterwards. Out of 34,728 drives with a failure, 33,508 (96.5\%)
+never showed up again. The other 1,220 did, usually the next day, and a few kept running for
+years, probably because they were put back into service. To keep things simple, we ended each
+drive's record at its first failure.
+
+\subsection{Excluded Models}
+
+We left out two models on purpose:
+\begin{itemize}
+  \item \textbf{Seagate \texttt{ST3000DM001}} (3 TB, 7200 RPM). It failed 28.3\% of the time
+    each year, about 20 times as often as the rest of the 7200 RPM drives. This was a problem
+    with that one model, not with spin speed, and keeping it would make 7200 RPM look much worse
+    than it is.
+  \item \textbf{WD \texttt{WD30EFRX}} (3 TB, 5400 RPM). It is the only 5400 RPM model with at
+    least 1,000 drives. With one model, we cannot tell the effect of spin speed apart from the
+    quality of that model, so we did not study 5400 RPM at all.
+\end{itemize}
+We kept a third problem model, Seagate \texttt{ST31500541AS} (5900 RPM), which failed about
+10\% a year, and instead show results with and without it.
+
+\subsection{Samples}
+
+We studied random samples of drives instead of every drive. Each sample uses a fixed random seed,
+so it can be rebuilt exactly.
+\begin{itemize}
+  \item \textbf{Main sample (era-matched):} 5,000 drives from each speed class, all first seen
+    in 2013--2016, so the three classes come from the same generation of drives.
+  \item \textbf{All-era sample:} 5,000 drives from each speed class, first seen in any year.
+  \item \textbf{Since-2017 sample:} drives first seen in 2017 or later, used to test the model
+    on drives it never saw. Only 485 drives in the 5900 RPM class qualified, against 5,000 for
+    5700 and 7200 RPM.
+  \item \textbf{Manufacturer sample:} 2,000 random data drives from each of Seagate, WD and
+    Toshiba. We took the same number from each maker, not the same percentage, so Toshiba's
+    smaller fleet is measured as precisely as Seagate's.
+\end{itemize}
+Within each speed class or maker, the mix of models matches the real data.
+
+% ---------------------------------------------------------------
+\section{Model}
+\label{sec:methods}
+
+We experimented with two models and eventually settled on one. Both models treat a drive failure as a rare, random event, so the number of
+failures in a group of drives follows a Poisson distribution. The first model (M1) gives each
+group one failure rate. The second model (M1b) lets the failure rate change as drives get older.
+We started with M1 and switched to M1b because M1 did not fit the data well
+(Section~\ref{sec:why-m1b}).
+
+Two terms come up a lot:
+\begin{itemize}
+  \item A \emph{drive-year} is one drive running for one year.
+  \item The \emph{failure rate} is the number of failures per drive-year, written as a percent.
+    This is also called the annualized failure rate (AFR).
+\end{itemize}
+
+% MODELS.md M1
+\subsection{Constant Failure Rate (M1)}
+\label{sec:m1}
+
+M1 assumes that every drive has the same chance of failing each year, no matter how old it is.
+For a group of drives, let $E$ be the total drive-years we observed and $F$ the number of
+failures. If the failure rate is $r$, then
+\begin{equation}
+  F \sim \text{Poisson}(rE).
+  \label{eq:m1}
+\end{equation}
+To estimate $r$, we use maximum likelihood. The log-likelihood is
+$\ell(r) = -rE + F \ln(rE)$. Setting its derivative to zero gives
+\begin{equation}
+  \frac{d\ell}{dr} = -E + \frac{F}{r} = 0
+  \quad\Rightarrow\quad
+  \hat r = \frac{F}{E}.
+  \label{eq:m1-mle}
+\end{equation}
+So the best estimate is just the number of failures divided by the drive-years. For the 95\%
+confidence interval we use the exact Poisson interval:
+\begin{equation}
+  \left[\frac{\chi^2_{0.025}(2F)}{2E},\ \frac{\chi^2_{0.975}(2F + 2)}{2E}\right],
+  \label{eq:garwood}
+\end{equation}
+where $\chi^2_p(k)$ is the value with probability $p$ below it in a chi-square distribution
+with $k$ degrees of freedom.
+
+% cumulative failures vs the 95% range
+\subsection{Checking the Fit}
+\label{sec:fit-check}
+
+To see if a model fits, we compare its predictions with what really happened, one quarter at a
+time. For each quarter $q$, the model predicts $\mu_q$, the total number of failures we should
+have seen by the end of that quarter. We then check whether the real total falls inside the
+95\% range of a Poisson distribution with mean $\mu_q$. If the model is good, this should
+happen in about 95\% of quarters. If the real total keeps landing outside the range, the model
+is missing something.
+
+The 95\% range treats the fitted rates as exact, so it is a little too narrow. The era-matched
+and all-era samples each cover 54 quarters, from 2013 Q2 to 2026 Q3.
+
+\subsection{Why We Switched from M1 to M1b}
+\label{sec:why-m1b}
+
+M1 says a drive is just as likely to fail in its first year as in its eighth. When we plotted
+M1's predictions, the real totals were outside the 95\% range in 18 to 20 of the 54 quarters
+for every RPM class. By chance alone we would expect only about 3.
+
+The reason is that drives do not fail at a steady rate. Their failure rate follows a
+``bathtub'' curve:
+\begin{itemize}
+  \item it is high when drives are new, because of early defects
+  \item it drops during the middle years
+  \item it rises again as drives wear out
+\end{itemize}
+A single rate averages these together. So M1 predicts too many failures in the middle years and
+too few when drives are new or old.
+
+M1b fixes this by giving each age range its own failure rate. Each age range is handled exactly
+like M1, so every estimate is still failures divided by drive-years, with the same confidence
+interval.
+
+% MODELS.md M1b
+\subsection{Failure Rate by Drive Age (M1b)}
+\label{sec:m1b}
+
+We split drive age into one-year intervals up to eight years, plus one interval for everything
+older. The interval edges are $b_0, b_1, \dots, b_J = 0, 1, 2, \dots, 8, \infty$ years. Inside
+each interval, the failure rate is constant:
+\begin{equation}
+  r(x) = r_j \quad \text{for } b_{j-1} < x \le b_j,
+  \label{eq:m1b}
+\end{equation}
+where $x$ is the drive's age in years.
+
+To get a drive's age, we take its power-on hours on its first report, divide by 8,760 (the
+hours in a year), and add the time since. Let $a_i$ be drive $i$'s age the first time we see it
+and $t_i$ its age the last time. Most drives were already running when the data starts, so we
+never saw their early life. Because of this, we only count each drive from age $a_i$ on. The
+drive-years spent in interval $j$ are then
+\begin{equation}
+  E_j = \sum_{i=1}^{n} \max\!\big(0,\ \min(t_i, b_j) - \max(a_i, b_{j-1})\big),
+  \label{eq:exposure}
+\end{equation}
+which adds up how long each drive spent inside that age range. If $F_j$ is the number of
+failures in interval $j$, then
+\begin{equation}
+  F_j \sim \text{Poisson}(r_j E_j).
+\end{equation}
+This is the same as M1, but for one interval at a time. So the estimate is
+$\hat r_j = F_j / E_j$, and its confidence interval comes from Equation~\eqref{eq:garwood} with
+$F_j$ and $E_j$. If we used only one interval covering every age, M1b would be the same as M1.
+
+To plot M1b over time, let $E_{jp}$ be the drive-years spent in age interval $j$ during quarter
+$p$. The predicted total failures by the end of quarter $q$ is
+\begin{equation}
+  \mu_q = \sum_{p=1}^{q} \sum_{j=1}^{J} \hat r_j \, E_{jp}.
+  \label{eq:mu}
+\end{equation}
+This is the line on our charts. The shaded band around it is the 95\% range used in the fit
+check (Section~\ref{sec:fit-check}).
+
+M1b makes three assumptions:
+\begin{itemize}
+  \item The failure rate depends only on a drive's age, not on when it was installed
+  \item Each drive fails independently of the others
+  \item Drives run all day, every day, so they age one day for every calendar day
+\end{itemize}
+
+% MODELS.md model check: fit on 2013-2016, apply to 2017 on
+\subsection{Testing on New Drives}
+\label{sec:new-drives}
+
+The fit check tests M1b on the same drives we used to fit it, which makes it easier to pass. For
+a harder test, we fit the rates to the era-matched sample (drives first seen in 2013--2016).
+Then we used those same rates, without refitting, to predict failures for the since-2017 sample
+(drives first seen in 2017 or later). Only the drive-years $E_{jp}$ in
+Equation~\eqref{eq:mu} came from the new drives. If each speed class has a stable age pattern,
+the old rates should predict the new drives' failures within the 95\% range. The since-2017
+sample covers 39 quarters, from 2017 Q1 to 2026 Q3.
+
+% ---------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+All failure rates below are failures per drive-year, with 95\% confidence intervals in
+parentheses.
+
+\subsection{Failure Rate by Spin Speed}
+
+\screenshot{rpm_main_rates.png}
+  {Failure rate for each spin speed class in the main (era-matched) sample.}
+  {fig:rpm-main-rates}
+
+Table~\ref{tab:rpm-main} and Figure~\ref{fig:rpm-main-rates} show the failure rate for each speed
+class in the main sample.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Speed & Drives & Failures & Failure rate per year \\
+    \midrule
+    5700 RPM & 5,000 & 124 & 0.46\% (0.38--0.54\%) \\
+    5900 RPM & 5,000 & 788 & 2.74\% (2.55--2.93\%) \\
+    7200 RPM & 5,000 & 498 & 1.48\% (1.36--1.62\%) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Failure rate by spin speed, main sample (drives first seen 2013--2016).}
+  \label{tab:rpm-main}
+\end{table}
+
+\begin{itemize}
+  \item Failure rates do \textbf{not} rise with spin speed. The 5900 RPM drives failed most
+    often, about 6 times as often as 5700 RPM drives and almost twice as often as 7200 RPM drives.
+  \item The intervals do not overlap, so all three classes really are different.
+  \item The 5900 RPM class is about 94\% one Seagate model (\texttt{ST4000DM000}), so its rate
+    mostly describes that model.
+\end{itemize}
+
+\subsection{Failure Rate by Drive Age}
+
+\screenshot{rpm_main_chart.png}
+  {Cumulative failures per quarter for each speed class (dots), with the M1b model's prediction
+  (line) and 95\% range (shaded), main sample.}
+  {fig:rpm-main-chart}
+
+Table~\ref{tab:fit-check} shows how many quarters fell outside each model's 95\% range.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Speed & M1 (one rate) & M1b (rate by age) \\
+    \midrule
+    5700 RPM & 19 & 7 \\
+    5900 RPM & 18 & 25 \\
+    7200 RPM & 20 & 6 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Quarters outside the 95\% range, out of 54, main sample. About 3 are expected by
+  chance.}
+  \label{tab:fit-check}
+\end{table}
+
+\begin{itemize}
+  \item M1b fit much better than M1 for 5700 and 7200 RPM, cutting the misses from about 20
+    quarters to 6 or 7.
+  \item \textbf{7200 RPM} follows the bathtub curve: 1.54\% in the first year, down to 0.87\% at
+    2--3 years, then up to 2.43\% at 6--7 years.
+  \item \textbf{5700 RPM} stays low at every age, between 0.22\% and 0.64\% a year.
+  \item \textbf{5900 RPM} fit worse with M1b than with M1 (25 misses). Its rate was 2.1--3.1\% for
+    the first seven years and 4.1\% at 7--8 years, but its failures piled up in 2015--2017 at
+    every age. A rate that depends only on age cannot capture that.
+    Section~\ref{sec:res-bad-model} shows why.
+\end{itemize}
+
+\subsection{All-Era Sample}
+
+\screenshot{rpm_all_eras.png}
+  {Cumulative failures per quarter (dots) with the M1b prediction (line) and 95\% range (shaded), by spin speed, all-era sample.}
+  {fig:rpm-all-eras}
+
+Without the 2016 cut-off, the failure rates barely change: 0.47\% (0.39--0.55\%) for 5700 RPM,
+2.70\% (2.51--2.89\%) for 5900 RPM and 1.53\% (1.36--1.72\%) for 7200 RPM. The order is the same
+as in the main sample.
+
+The 7200 RPM class is very different, though: 84\% of its drives were first seen in 2019 or
+later, and their median size is 16 TB instead of 8 TB. So newer, much larger 7200 RPM drives
+fail at about the same rate as the older ones. M1b missed in 10, 24 and 4 quarters for 5700, 5900
+and 7200 RPM.
+
+\subsection{Without the Bad Seagate Model}
+\label{sec:res-bad-model}
+
+\screenshot{maker_seagate_without_bad_model.png}
+  {Cumulative failures per quarter (dots) with the M1b prediction (line) and 95\% range (shaded), Seagate drives by spin speed, all-era sample, with
+  \texttt{ST31500541AS} removed.}
+  {fig:rpm-bad-model}
+
+One of the two 5900 RPM models, Seagate \texttt{ST31500541AS} (1.5 TB, 2013--2018), failed about
+10\% a year across all of Backblaze's drives. We removed it and refit M1b on both samples. In the
+main sample this removed 282 drives and 54 failures. Figure~\ref{fig:rpm-bad-model} shows the
+all-era version on the Seagate page. The main-sample numbers below come from our refit script,
+not from a page on the site.
+
+\begin{itemize}
+  \item The 5900 RPM failure rate drops only a little, from 2.74\% to 2.59\%.
+  \item In the main sample, the quarters outside the range drop from 25 to \textbf{0}. That one
+    model was the whole reason M1b fit 5900 RPM badly.
+  \item In the all-era sample, they drop from 24 to 16, all in 2014--2018. Here the remaining
+    \texttt{ST4000DM000} drives first seen in 2013--2014 failed more than those first seen in
+    2015--2016 (4.5\% a year for 2013 drives, against 2.0--2.5\%). That is an effect of
+    \emph{when} drives were installed, which an age-only model cannot capture.
+  \item 5700 and 7200 RPM do not change, since the model is only in 5900 RPM.
+\end{itemize}
+
+\subsection{Model Check on Newer Drives}
+
+\screenshot{rpm_since_2017.png}
+  {Cumulative failures per quarter for drives first seen from 2017 on (dots), against the
+  prediction (line) and 95\% range (shaded) from M1b rates fitted to the main sample.}
+  {fig:rpm-since-2017}
+
+We fitted M1b to the main sample (2013--2016) and used those rates to predict failures for drives
+first seen from 2017 on (Table~\ref{tab:model-check}).
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lrrrr}
+    \toprule
+    Speed & Drives & Failures & Predicted & Quarters outside (of 39) \\
+    \midrule
+    5700 RPM & 5,000 & 183 & 139 & 16, all above \\
+    5900 RPM & 485 & 60 & 34 & 39, all above \\
+    7200 RPM & 5,000 & 281 & 232 & 16, all above \\
+    \bottomrule
+  \end{tabular}
+  \caption{Model check: main-sample rates applied to drives first seen from 2017 on.}
+  \label{tab:model-check}
+\end{table}
+
+\begin{itemize}
+  \item Newer drives failed \textbf{more} than predicted in every class: about 30\% more for 5700
+    RPM, 20\% more for 7200 RPM and 80\% more for 5900 RPM.
+  \item Every miss was above the range, never below.
+  \item 5900 RPM is the weakest check: only 485 drives, all \texttt{ST4000DM000}, and its rates
+    include \texttt{ST31500541AS}, which has no drives after 2016.
+  \item So failure rates by age from one group of drives do not carry over to drives installed
+    later.
+\end{itemize}
+
+\subsection{Spin Speed Within Each Manufacturer}
+
+Comparing speeds inside one manufacturer removes the brand difference. This section uses the
+all-era sample.
+
+\textbf{Seagate} (Figure~\ref{fig:maker-seagate})\textbf{.} Seagate's 7200 RPM drives failed
+\emph{less} often than its 5900 RPM drives: 1.77\% (1.50--2.07\%, 1,872 drives) against 2.70\%
+(2.51--2.89\%, 5,000 drives). This is the opposite of our hypothesis.
+
+\screenshot{maker_seagate.png}
+  {Cumulative failures per quarter (dots) with the M1b prediction (line) and 95\% range (shaded), Seagate drives by spin speed, all-era sample.}
+  {fig:maker-seagate}
+
+\textbf{Western Digital} (Figure~\ref{fig:maker-wd})\textbf{.} Western Digital's 7200 RPM drives failed about 3 times as often as its 5700 RPM drives: 1.43\%
+(1.12--1.80\%, 1,512 drives) against 0.47\% (0.39--0.55\%, 5,000 drives). This matches our
+hypothesis. All the 5700 RPM drives are HGST models.
+
+\screenshot{maker_wd.png}
+  {Cumulative failures per quarter (dots) with the M1b prediction (line) and 95\% range (shaded), Western Digital drives by spin speed, all-era sample. All the
+  5700 RPM drives are HGST.}
+  {fig:maker-wd}
+
+\textbf{Toshiba} (Figure~\ref{fig:maker-toshiba})\textbf{.} All of Toshiba's drives in the sample spin at 7200 RPM, so there is no speed comparison. Their
+failure rate is 1.23\% (0.94--1.57\%, 1,616 drives), close to the other makers' 7200 RPM drives.
+
+\screenshot{maker_toshiba.png}
+  {Cumulative failures per quarter (dots) with the M1b prediction (line) and 95\% range (shaded), Toshiba drives, all-era sample. Toshiba only has 7200 RPM
+  drives.}
+  {fig:maker-toshiba}
+
+Taken together, faster drives failed more often within Western Digital but less often within
+Seagate. Spin speed alone does not explain which drives fail.
+
+\subsection{Seagate vs Western Digital vs Toshiba}
+
+\screenshot{maker_compare.png}
+  {Cumulative failures per quarter for 2,000 data drives from each manufacturer (dots), with the
+  M1b model's prediction (line) and 95\% range (shaded). Failure rates are in
+  Table~\ref{tab:makers}.}
+  {fig:maker-compare}
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Manufacturer & Drives & Failures & Failure rate per year \\
+    \midrule
+    Seagate & 2,000 & 184 & 1.93\% (1.66--2.23\%) \\
+    Western Digital & 2,000 & 80 & 1.07\% (0.85--1.33\%) \\
+    Toshiba & 2,000 & 62 & 0.96\% (0.74--1.23\%) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Failure rate by manufacturer, 2,000 random data drives from each.}
+  \label{tab:makers}
+\end{table}
+
+\begin{itemize}
+  \item Seagate drives failed about twice as often as Western Digital and Toshiba drives, and its
+    interval does not overlap theirs.
+  \item Western Digital and Toshiba are close, and their intervals overlap, so we cannot say
+    which is better.
+  \item Each maker's drives come from different years and sizes, so part of these gaps may come
+    from drive age rather than the brand. Figure~\ref{fig:maker-compare} shows this: Toshiba has
+    almost no failures before 2020 because its drives arrived later. Half of the sampled Toshiba
+    drives were first seen in 2023 or later, against 2022 for Western Digital and 2019 for
+    Seagate.
+\end{itemize}
+
+% ---------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+\textbf{Spin speed.} We found no consistent spin speed effect. The 5900 RPM drives failed most
+often and the 5700 RPM drives least often. Within Western Digital, faster drives failed more often,
+but within Seagate they failed less often. Spin speed is tied too closely to the maker and the
+model to see its effect on its own.
+
+\textbf{Manufacturer.} Seagate drives failed about twice as often as Western Digital and Toshiba
+drives. Western Digital and Toshiba were too close to rank.
+
+\textbf{Model.} Drive failure rates change with age along a ``bathtub'' curve, so a model with one
+rate per year of age (M1b) fit far better than a single constant rate (M1). Removing one bad
+Seagate model fixed the remaining misfit in the main sample. However, rates fitted to drives
+installed in 2013--2016 under-predicted failures for drives installed from 2017 on by 20--80\%,
+so a model fitted to one generation of drives does not carry over to later ones.
+
+\subsection{Future Work}
+Due to time constraints, we did not analyze every topic we wanted. Future work could include:
+\begin{itemize}
+  \item Compare individual drive models within each manufacturer.
+  \item Compare makers using drives of similar age and size.
+  \item Compare SSDs with hard drives.
+  \item Use the fitted models to simulate the risk of data loss in storage arrays (mirrors and
+    RAIDZ) over 5--10 years.
+\end{itemize}
+
+\section*{Acknowledgments}
+We would like to thank Dr.~Brandy Benedict, who guided and supported us throughout this
+Modeling and Simulation directed study. She gave us the freedom to pick a topic we cared about
+and to follow the data where it led. She also provided valuable feedback that helped us shape our research questions, choose and check our models,
+and decide how to format and present our results. 
+
+We also thank Backblaze for publishing its Drive Stats dataset for free use. Since 2013,
+Backblaze has released a daily report on every drive in its data centers, and it keeps a copy
+of the data online that anyone can query. Real-world failure data on this many drives is rare,
+and this project would not have been possible without it.
+
+Finally, we used Claude Code, an AI coding agent (by Anthropic), to help us with scripting
+throughout the project. It helped us with:
+\begin{itemize}
+  \item Writing and debugging the Python and DuckDB scripts that query the data, label each
+    drive model and build our samples
+  \item Building the table of spin speeds for each drive model from the makers' spec sheets
+  \item Coding the failure-rate models and the tests that check their math
+  \item Building the frontend website that shows our charts and failure rates (where the
+    figures in this paper are from)
+\end{itemize}
+We chose the research questions, the samples and the models, and we reviewed its work and
+checked the results ourselves.
+
+\end{document}
